@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 环境变量与密钥
+.env
+.env.*
+*.env
+
+# IDE / OS
+.idea/
+.DS_Store
+
+# 运行产物
+output/
+
+

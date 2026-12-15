@@ -1,0 +1,21 @@
+"""业务异常与错误码。"""
+from enum import IntEnum
+
+
+class ErrorCode(IntEnum):
+    """错误码约定：前三位与 HTTP 状态码一致，便于网关和前端统一处理（团队规范）。"""
+    PARAM_INVALID = 40001            # 400：参数错误
+    SESSION_NOT_FOUND = 40401        # 404：会话不存在或不属于当前用户
+    INTERNAL_ERROR = 50000           # 500：未知错误
+    TOOL_ROUNDS_EXCEEDED = 50001     # 500：工具调用回合超限
+    LLM_UNAVAILABLE = 50301          # 503：大模型服务不可用
+
+
+class AppError(Exception):
+    """业务异常。Service 层抛出，全局异常处理器统一转换为响应。"""
+
+    def __init__(self, code: ErrorCode, message: str, http_status: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.http_status = http_status
