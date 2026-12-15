@@ -41,7 +41,7 @@ class LLMSettings(BaseModel):
     """大模型配置（OpenAI 兼容协议，可切换 DeepSeek、通义千问或私有化部署）。"""
     api_key: SecretStr  # 必须提供 LLM__API_KEY
     base_url: str | None = None  # 空字符串在代码中按未配置处理
-    chat_model: str = "gpt-4o"  # 主模型：回答与工具调用
+    chat_model: str = "deepseek-flash"  # 主模型：回答与工具调用
     summary_model: str = "gpt-4o-mini"  # 轻量模型：摘要压缩
     tokenizer_model: str = "gpt-4o"  # 只用于选择 tiktoken 编码，不发请求
     timeout_seconds: float = Field(60, gt=0)
