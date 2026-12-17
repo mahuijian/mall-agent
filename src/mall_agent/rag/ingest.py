@@ -159,7 +159,7 @@ def main():
     ap.add_argument("--docs", default=str(DEFAULT_DOCS_DIR),
                     help="Markdown 目录；不传时默认使用 DEFAULT_DOCS_DIR")
     ap.add_argument("--tenant", default="8888", help="租户 ID")
-    ap.add_argument("--url", default="http://39.102.00.64:6333", help="Qdrant 服务地址")
+    ap.add_argument("--url", default="http://39.102.79.64:6333", help="Qdrant 服务地址")
     ap.add_argument("--local", default=None, help="改用本地持久化目录，如 ./qdrant_local")
     ap.add_argument("--force", action="store_true", help="忽略 content_hash，强制重新入库")
     ap.add_argument("--prune", action="store_true", help="删除目录中已不存在的文档")
@@ -171,7 +171,7 @@ def main():
 
     docs = list(load_docs(docs_dir))
     print(f"docs dir: {docs_dir}")
-    print(f"found {len(docs)} docs")
+    print(f"found 文件 {len(docs)} docs")
     if not docs:
         print("warning: 目录中没有找到 .md 文件")
 
@@ -179,7 +179,7 @@ def main():
     ensure_collection(client)
 
     model = SentenceTransformer(MODEL_NAME)
-    assert model.get_sentence_embedding_dimension() == VECTOR_SIZE, "向量维度与 collection 不一致"
+    assert model.get_embedding_dimension() == VECTOR_SIZE, "向量维度与 collection 不一致"
 
     for d in docs:
         status = ingest_doc(client, model, d, args.tenant, args.force)

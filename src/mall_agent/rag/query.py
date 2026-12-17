@@ -26,8 +26,8 @@ def search(client: QdrantClient, model: SentenceTransformer,
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--query", default="123 订单状态是什么")
-    ap.add_argument("--tenant", default="default")
-    ap.add_argument("--url", default="http://39.102.00.64:6333")
+    ap.add_argument("--tenant", default="8888")
+    ap.add_argument("--url", default="http://39.102.79.64:6333")
     ap.add_argument("--local", default=None)
     args = ap.parse_args()
 
