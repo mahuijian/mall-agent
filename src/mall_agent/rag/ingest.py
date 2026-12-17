@@ -37,10 +37,9 @@ def load_docs(root: Path):
         text = p.read_text(encoding="utf-8", errors="ignore")
         yield {
             "doc_id": p.relative_to(root).as_posix(),   # 稳定的文档主键
-            "source": str(p.resolve()),                 # 生产中应换成 URL 或 git 路径
+            "source": str(p.resolve()),
             "title": extract_title(text, p.stem),
-            "updated_at": dt.datetime.fromtimestamp(
-                p.stat().st_mtime, dt.timezone.utc).isoformat(),
+            "updated_at": dt.datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
             "text": text,
         }
 

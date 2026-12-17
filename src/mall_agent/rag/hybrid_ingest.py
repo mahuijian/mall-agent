@@ -1,6 +1,8 @@
 """Day 2 混合检索入库管线：Front Matter 元数据 + 父子块切分 + Dense(bge-m3) + Sparse(BM25)。"""
 import hashlib
 import uuid
+from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from qdrant_client import QdrantClient, models
@@ -88,7 +90,7 @@ def ingest_hybrid_doc(
 
     # 2. 逐块编码 BM25 稀疏向量并组装多向量 PointStruct
     points: list[models.PointStruct] = []
-    for chunk, d_vec in zip(chunks, dense_vecs):
+    for chunk, d_vec in zip(chunks, dense_vecs, strict=True):
         s_vec = encode_doc_bm25(chunk.text)
         points.append(
             models.PointStruct(
@@ -120,35 +122,69 @@ def ingest_hybrid_doc(
     return f"ok ({len(chunks)} hybrid chunks)"
 
 
-def main() -> None:
+@dataclass
+class DocIngestResult:
+    doc_id: str
+    status: str
+
+
+@dataclass
+class HybridIngestSummary:
+    tenant: str
+    collection: str
+    docs_dir: str
+    total_docs: int
+    results: list[DocIngestResult]
+
+
+@lru_cache(maxsize=1)
+def get_embed_model() -> SentenceTransformer:
+    model = SentenceTransformer(MODEL_NAME)
+    assert model.get_embedding_dimension() == VECTOR_SIZE, "向量维度与 collection 不一致"
+    return model
+
+
+def run_hybrid_ingest(
+    *,
+    tenant: str | None = None,
+    docs_dir: Path | None = None,
+    qdrant_url: str | None = None,
+) -> HybridIngestSummary:
     settings = get_settings()
-    tenant = settings.rag.tenant
-    qdrant_url = settings.rag.qdrant_url
+    resolved_tenant = tenant or settings.rag.tenant
+    resolved_qdrant_url = qdrant_url or settings.rag.qdrant_url
+    resolved_docs_dir = (docs_dir or DEFAULT_DOCS_DIR).resolve()
 
-    docs_dir = DEFAULT_DOCS_DIR.resolve()
-    if not docs_dir.is_dir():
-        raise SystemExit(f"文档目录不存在: {docs_dir}")
+    if not resolved_docs_dir.is_dir():
+        raise FileNotFoundError(f"文档目录不存在: {resolved_docs_dir}")
 
-    docs = list(load_docs(docs_dir))
-    print(f"docs dir: {docs_dir}")
-    print(f"tenant: {tenant} | collection: {HYBRID_COLLECTION}")
-    print(f"found 文件 {len(docs)} docs")
+    docs = list(load_docs(resolved_docs_dir))
     if not docs:
-        print("warning: 目录中没有找到 .md 文件")
-        return
+        return HybridIngestSummary(
+            tenant=resolved_tenant,
+            collection=HYBRID_COLLECTION,
+            docs_dir=str(resolved_docs_dir),
+            total_docs=0,
+            results=[],
+        )
 
-    client = QdrantClient(path=LOCAL_PATH) if LOCAL_PATH else QdrantClient(url=qdrant_url)
+    client = QdrantClient(path=LOCAL_PATH) if LOCAL_PATH else QdrantClient(url=resolved_qdrant_url)
     try:
         ensure_hybrid_collection(client)
-        model = SentenceTransformer(MODEL_NAME)
-        assert model.get_embedding_dimension() == VECTOR_SIZE, "向量维度与 collection 不一致"
+        model = get_embed_model()
 
+        results: list[DocIngestResult] = []
         for doc in docs:
-            status = ingest_hybrid_doc(client, model, doc, tenant)
-            print(f"{doc['doc_id']:60s} {status}")
+            status = ingest_hybrid_doc(client, model, doc, resolved_tenant)
+            results.append(DocIngestResult(doc_id=doc["doc_id"], status=status))
+
+        return HybridIngestSummary(
+            tenant=resolved_tenant,
+            collection=HYBRID_COLLECTION,
+            docs_dir=str(resolved_docs_dir),
+            total_docs=len(docs),
+            results=results,
+        )
     finally:
         client.close()
 
-
-if __name__ == "__main__":
-    main()
