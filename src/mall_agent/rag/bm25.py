@@ -3,7 +3,10 @@ import hashlib
 from collections import Counter
 from qdrant_client import models
 
-from .tokenizer import tokenize
+try:
+    from .tokenizer import tokenize
+except ImportError:
+    from tokenizer import tokenize
 
 K1 = 1.2
 B = 0.75

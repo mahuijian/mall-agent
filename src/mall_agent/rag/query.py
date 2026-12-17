@@ -4,6 +4,8 @@ import argparse
 from qdrant_client import QdrantClient, models
 from sentence_transformers import SentenceTransformer
 
+from mall_agent.core.config import get_settings
+
 try:
     from .ingest import COLLECTION, MODEL_NAME, tenant_cond
 except ImportError:
@@ -24,10 +26,11 @@ def search(client: QdrantClient, model: SentenceTransformer,
 
 
 def main():
+    settings = get_settings()
     ap = argparse.ArgumentParser()
     ap.add_argument("--query", default="123 订单状态是什么")
-    ap.add_argument("--tenant", default="8888")
-    ap.add_argument("--url", default="http://39.102.79.64:6333")
+    ap.add_argument("--tenant", default=settings.rag.tenant)
+    ap.add_argument("--url", default=settings.rag.qdrant_url)
     ap.add_argument("--local", default=None)
     args = ap.parse_args()
 

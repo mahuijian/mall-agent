@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 from urllib.parse import quote_plus
 
@@ -74,10 +75,19 @@ class SecuritySettings(BaseModel):
     cors_origins: list[str] = []  # 前端域名白名单
 
 
+class RagSettings(BaseModel):
+    """RAG 与 Qdrant 配置。"""
+    tenant: str = Field(min_length=1)
+    qdrant_url: str = Field(min_length=1)
+
+
+_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
+
 class Settings(BaseSettings):
     """配置总入口。字段结构与 application.yml 的层级一一对应。"""
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(_ENV_FILE),
         env_file_encoding="utf-8",
         env_nested_delimiter="__",  # DB__HOST -> db.host
         case_sensitive=False,
@@ -90,6 +100,7 @@ class Settings(BaseSettings):
     context: ContextSettings = Field(default_factory=ContextSettings)
     agent: AgentSettings = Field(default_factory=AgentSettings)
     security: SecuritySettings = Field(default_factory=SecuritySettings)
+    rag: RagSettings
 
     @model_validator(mode="after")
     def _check_consistency(self) -> "Settings":

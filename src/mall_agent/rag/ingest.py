@@ -9,6 +9,8 @@ from pathlib import Path
 from qdrant_client import QdrantClient, models
 from sentence_transformers import SentenceTransformer
 
+from mall_agent.core.config import get_settings
+
 try:
     from .chunker import build_chunks
 except ImportError:
@@ -19,7 +21,7 @@ MODEL_NAME = "BAAI/bge-m3"    # 1024 维，8192 token，MIT
 VECTOR_SIZE = 1024
 CHUNK_VERSION = "chunker-v1"  # 切分算法变了就改这里，触发重新入库
 
-# 默认文档目录：改成你自己的 Markdown 目录即可，例如 Path("/Users/mahuijian/Documents/mall-docs")
+# 默认文档目录：改成你自己的 Markdown 目录即可
 DEFAULT_DOCS_DIR = Path(__file__).resolve().parents[3] / "corpus"
 
 
@@ -155,11 +157,12 @@ def prune(client: QdrantClient, tenant: str, live_ids: set[str]):
 # ---------- 4. CLI 入口 ----------
 
 def main():
+    settings = get_settings()
     ap = argparse.ArgumentParser(description="文档入库管线")
     ap.add_argument("--docs", default=str(DEFAULT_DOCS_DIR),
                     help="Markdown 目录；不传时默认使用 DEFAULT_DOCS_DIR")
-    ap.add_argument("--tenant", default="8888", help="租户 ID")
-    ap.add_argument("--url", default="http://39.102.79.64:6333", help="Qdrant 服务地址")
+    ap.add_argument("--tenant", default=settings.rag.tenant, help="租户 ID")
+    ap.add_argument("--url", default=settings.rag.qdrant_url, help="Qdrant 服务地址")
     ap.add_argument("--local", default=None, help="改用本地持久化目录，如 ./qdrant_local")
     ap.add_argument("--force", action="store_true", help="忽略 content_hash，强制重新入库")
     ap.add_argument("--prune", action="store_true", help="删除目录中已不存在的文档")

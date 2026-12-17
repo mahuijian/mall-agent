@@ -6,11 +6,29 @@ import time
 from qdrant_client import QdrantClient, models
 from sentence_transformers import SentenceTransformer
 
-from .bm25 import encode_query_bm25
-from .hybrid_ingest import HYBRID_COLLECTION
-from .reranker import Reranker
+from mall_agent.core.config import get_settings
+
+try:
+    from .bm25 import encode_query_bm25
+    from .hybrid_ingest import HYBRID_COLLECTION
+    from .ingest import MODEL_NAME
+    from .reranker import LocalCrossEncoderReranker, NoopReranker, Reranker
+except ImportError:
+    from bm25 import encode_query_bm25
+    from hybrid_ingest import HYBRID_COLLECTION
+    from ingest import MODEL_NAME
+    from reranker import LocalCrossEncoderReranker, NoopReranker, Reranker
 
 logger = logging.getLogger(__name__)
+
+# ---------- 可执行入口配置：租户与 Qdrant 地址读取 .env ----------
+DEFAULT_QUERY = "重复支付怎么处理"
+DEFAULT_MODULE: str | None = None
+DEFAULT_DOC_TYPE: str | None = None
+DEFAULT_RECALL_K = 20
+DEFAULT_TOP_N = 4
+DEFAULT_MIN_RERANK_SCORE = 0.30
+USE_LOCAL_RERANKER = True   # True：加载本地 BGE CrossEncoder；False：使用 NoopReranker 仅看 RRF 召回
 
 
 @dataclass
@@ -178,3 +196,55 @@ class HybridRetriever:
             query, tenant_id, len(candidates), len(hits), degraded, t_recall, t_total,
         )
         return hits
+
+
+def _build_reranker() -> Reranker:
+    if USE_LOCAL_RERANKER:
+        return LocalCrossEncoderReranker()
+    return NoopReranker()
+
+
+def main() -> None:
+    settings = get_settings()
+    tenant = settings.rag.tenant
+
+    client = QdrantClient(url=settings.rag.qdrant_url)
+    try:
+        embed_model = SentenceTransformer(MODEL_NAME)
+        retriever = HybridRetriever(
+            qdrant=client,
+            embed_model=embed_model,
+            reranker=_build_reranker(),
+        )
+        min_score = DEFAULT_MIN_RERANK_SCORE if USE_LOCAL_RERANKER else 0.0
+
+        print(f"query: {DEFAULT_QUERY}")
+        print(f"tenant: {tenant} | collection: {HYBRID_COLLECTION}")
+        hits = retriever.search(
+            DEFAULT_QUERY,
+            tenant_id=tenant,
+            module=DEFAULT_MODULE,
+            doc_type=DEFAULT_DOC_TYPE,
+            recall_k=DEFAULT_RECALL_K,
+            top_n=DEFAULT_TOP_N,
+            min_rerank_score=min_score,
+        )
+
+        if not hits:
+            print("未检索到结果，请确认已执行混合入库并写入 agent_docs_hybrid_v2 集合")
+            return
+
+        for i, hit in enumerate(hits, 1):
+            print(f"\n#{i} score={hit.score:.4f} | module={hit.module} | doc={hit.doc_id}")
+            print(f"   title: {hit.title}")
+            print(f"   section: {hit.section}")
+            print(f"   degraded: {hit.degraded}")
+            print(f"   child: {hit.child_text[:120].replace(chr(10), ' ')}...")
+            print(f"   parent({len(hit.parent_text)} chars): "
+                  f"{hit.parent_text[:200].replace(chr(10), ' ')}...")
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    main()

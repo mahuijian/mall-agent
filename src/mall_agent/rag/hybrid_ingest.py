@@ -6,13 +6,25 @@ from pathlib import Path
 from qdrant_client import QdrantClient, models
 from sentence_transformers import SentenceTransformer
 
-from .bm25 import encode_doc_bm25
-from .chunker import build_chunks
-from .front_matter import parse_front_matter
-from .ingest import MODEL_NAME, VECTOR_SIZE, extract_title, load_docs
+from mall_agent.core.config import get_settings
+
+try:
+    from .bm25 import encode_doc_bm25
+    from .chunker import build_chunks
+    from .front_matter import parse_front_matter
+    from .ingest import MODEL_NAME, VECTOR_SIZE, extract_title, load_docs
+except ImportError:
+    from bm25 import encode_doc_bm25
+    from chunker import build_chunks
+    from front_matter import parse_front_matter
+    from ingest import MODEL_NAME, VECTOR_SIZE, extract_title, load_docs
 
 HYBRID_COLLECTION = "agent_docs_hybrid_v2"
 PIPELINE_VERSION = "hybrid-chunker-v2"  # 分词器或切分逻辑变更时递增此版本号
+
+# ---------- 可执行入口配置：租户与 Qdrant 地址读取 .env ----------
+DEFAULT_DOCS_DIR = Path(__file__).resolve().parents[3] / "corpus"
+LOCAL_PATH: str | None = None   # 设为本地持久化目录时优先使用本地 Qdrant
 
 
 def ensure_hybrid_collection(client: QdrantClient) -> None:
@@ -106,3 +118,37 @@ def ingest_hybrid_doc(
 
     client.upsert(collection_name=HYBRID_COLLECTION, points=points, wait=True)
     return f"ok ({len(chunks)} hybrid chunks)"
+
+
+def main() -> None:
+    settings = get_settings()
+    tenant = settings.rag.tenant
+    qdrant_url = settings.rag.qdrant_url
+
+    docs_dir = DEFAULT_DOCS_DIR.resolve()
+    if not docs_dir.is_dir():
+        raise SystemExit(f"文档目录不存在: {docs_dir}")
+
+    docs = list(load_docs(docs_dir))
+    print(f"docs dir: {docs_dir}")
+    print(f"tenant: {tenant} | collection: {HYBRID_COLLECTION}")
+    print(f"found 文件 {len(docs)} docs")
+    if not docs:
+        print("warning: 目录中没有找到 .md 文件")
+        return
+
+    client = QdrantClient(path=LOCAL_PATH) if LOCAL_PATH else QdrantClient(url=qdrant_url)
+    try:
+        ensure_hybrid_collection(client)
+        model = SentenceTransformer(MODEL_NAME)
+        assert model.get_embedding_dimension() == VECTOR_SIZE, "向量维度与 collection 不一致"
+
+        for doc in docs:
+            status = ingest_hybrid_doc(client, model, doc, tenant)
+            print(f"{doc['doc_id']:60s} {status}")
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    main()
