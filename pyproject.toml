@@ -14,6 +14,8 @@ dependencies = [
     "pydantic-settings>=2.6",        # 配置中心
     "openai>=1.50",                  # OpenAI 兼容协议 SDK
     "tiktoken>=0.8",                 # Token 计数
+    "qdrant-client>=1.20.1",
+    "sentence-transformers>=6.3.0",
 ]
 
 # PEP 735 依赖组：只在开发、测试、CI 中安装，不进入生产镜像
