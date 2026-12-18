@@ -60,5 +60,5 @@ def build_request_messages(user_text: str) -> list[dict[str, Any]]:
     messages: list[dict[str, Any]] = [{"role": "system", "content": REWRITE_SYSTEM_PROMPT},
                                       {"role": "user", "content": user_text}]
 
-    logger.info(f"改写query rewritten query llm request message {json.dumps(messages)}")
+    logger.info(f"改写query rewritten query llm request message {json.dumps(messages, ensure_ascii=False)}")
     return messages

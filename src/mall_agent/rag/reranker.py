@@ -1,6 +1,5 @@
 """Rerank 精排策略抽象：支持本地 CrossEncoder、标准 /v1/rerank HTTP API（SiliconFlow/Jina/Cohere）及故障降级。"""
 from dataclasses import dataclass
-import math
 from typing import Protocol
 
 import httpx
@@ -18,10 +17,6 @@ class Reranker(Protocol):
     def rerank(self, query: str, documents: list[str], top_n: int) -> list[RerankItem]: ...
 
 
-def _sigmoid(x: float) -> float:
-    return 1.0 / (1.0 + math.exp(-x))
-
-
 class LocalCrossEncoderReranker:
     """本地模型精排：适合本地开发或挂载了 GPU 的推理节点。注意必须单例持有！"""
 
@@ -32,9 +27,9 @@ class LocalCrossEncoderReranker:
         if not documents:
             return []
         pairs = [(query, doc) for doc in documents]
-        # bge-reranker 原始输出为 logits，通过 sigmoid 映射到 0~1 概率区间便于设定阈值
+        # CrossEncoder 已带 Sigmoid 激活，predict() 返回的已经是 0~1 相关性概率，不要再次 sigmoid
         raw_scores = self._model.predict(pairs, show_progress_bar=False)
-        items = [RerankItem(index=i, score=_sigmoid(float(s))) for i, s in enumerate(raw_scores)]
+        items = [RerankItem(index=i, score=float(s)) for i, s in enumerate(raw_scores)]
         items.sort(key=lambda x: x.score, reverse=True)
         return items[:top_n]
 
@@ -87,8 +82,10 @@ class HttpApiReranker:
 class NoopReranker:
     """透传降级实现：直接按 RRF 初筛顺序返回，用于压测对比或故障兜底。"""
 
+    is_degraded = True
+
     def rerank(self, query: str, documents: list[str], top_n: int) -> list[RerankItem]:
         return [
-            RerankItem(index=i, score=1.0 / (i + 1))
+            RerankItem(index=i, score=0.0)
             for i in range(min(top_n, len(documents)))
         ]

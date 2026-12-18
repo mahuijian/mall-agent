@@ -28,6 +28,7 @@ DEFAULT_DOC_TYPE: str | None = None
 DEFAULT_RECALL_K = 20
 DEFAULT_TOP_N = 4
 DEFAULT_MIN_RERANK_SCORE = 0.30
+DEFAULT_MIN_DEGRADED_SCORE = 0.55   # 降级 RRF 阈值：过滤仅单路召回（Top1≈0.5）的无关内容
 USE_LOCAL_RERANKER = True   # True：加载本地 BGE CrossEncoder；False：使用 NoopReranker 仅看 RRF 召回
 
 
@@ -107,6 +108,7 @@ class HybridRetriever:
         recall_k: int = 20,
         top_n: int = 4,
         min_rerank_score: float = 0.30,
+        min_degraded_score: float = DEFAULT_MIN_DEGRADED_SCORE,
     ) -> list[SearchHit]:
         t0 = time.perf_counter()
 
@@ -131,14 +133,16 @@ class HybridRetriever:
 
         # 3. 第三步：Cross-Encoder Rerank 精排（针对子块打分，带异常熔断降级）
         child_texts = [pt.payload["text"] for pt in candidates]
-        degraded = False
-        try:
-            # 注意：这里先取全量候选排序，便于后续父块去重后仍能凑够 top_n 个不同父块
-            ranked_items = self._reranker.rerank(query, child_texts, top_n=len(child_texts))
-        except Exception as exc:
-            logger.warning("Reranker failed (%s), degrading to RRF ranking", exc)
-            degraded = True
-            ranked_items = None
+        degraded = bool(getattr(self._reranker, "is_degraded", False))
+        ranked_items = None
+        if not degraded:
+            try:
+                # 注意：这里先取全量候选排序，便于后续父块去重后仍能凑够 top_n 个不同父块
+                ranked_items = self._reranker.rerank(query, child_texts, top_n=len(child_texts))
+            except Exception as exc:
+                logger.warning("Reranker failed (%s), degrading to RRF ranking", exc)
+                degraded = True
+                ranked_items = None
 
         # 4. 父块去重 + 阈值截断 + Small-to-Big 还原父块
         hits: list[SearchHit] = []
@@ -168,8 +172,10 @@ class HybridRetriever:
                 if len(hits) >= top_n:
                     break
         else:
-            # 降级路径：直接使用 RRF 顺序（注意 RRF 分数约 0.01~0.03，不可套用 min_rerank_score）
+            # 降级路径：直接使用 RRF 顺序；RRF 分数不可套用 Rerank 阈值，需单独用 min_degraded_score 过滤
             for pt in candidates:
+                if float(pt.score) < min_degraded_score:
+                    continue
                 pl = pt.payload
                 parent_key = (pl["doc_id"], pl["parent_index"])
                 if parent_key in seen_parents:

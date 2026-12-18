@@ -9,12 +9,13 @@ from typing import Any
 from openai import AsyncOpenAI, APIError
 
 from mall_agent.core.config import get_settings
-from mall_agent.rag.hybrid_search import HybridRetriever, SearchHit
+from mall_agent.rag.hybrid_search import DEFAULT_MIN_DEGRADED_SCORE, HybridRetriever, SearchHit
 from mall_agent.rag.query_rewriter import QueryRewriter
 from mall_agent.schemas.rag import Citation
 
 logger = logging.getLogger(__name__)
 HARD_ABSTAIN_REPLY = "抱歉，现有商城知识库暂未覆盖该问题，建议您联系人工客服进一步核实。"
+DEGRADED_MIN_RRF_SCORE = DEFAULT_MIN_DEGRADED_SCORE
 
 # 静态常量 System Prompt（不含动态时间与检索内容，确保命中大模型服务端 Prefix Cache）
 GROUNDING_SYSTEM_PROMPT = """你是「商城智能体」官方知识库助手。请严格且仅依据用户消息 <context> 标签内的资料作答。
@@ -56,7 +57,7 @@ class RagGenerator:
 
         # Step 1: 多轮 Query 改写（指代消解）
         standalone_query = await (self._query_rewriter.
-                                  rewrite_query(raw_query=raw_query, history=history, timeout_sec=1.5))
+                                  rewrite_query(raw_query=raw_query, history=history, timeout_sec=3))
         yield _sse("rewrite", {"raw_query": raw_query, "standalone_query": standalone_query})
 
         # Step 2: 调用 Day 2 混合检索 + Rerank
@@ -79,7 +80,10 @@ class RagGenerator:
             return
 
         # 剔除排在后面的低分凑数块，只把达标的父块喂给 LLM
-        valid_hits = [h for h in all_hits if h.degraded or h.score >= self._min_score]
+        if all_hits[0].degraded:
+            valid_hits = [h for h in all_hits if h.score >= DEGRADED_MIN_RRF_SCORE]
+        else:
+            valid_hits = [h for h in all_hits if h.score >= self._min_score]
 
         # Step 4: 组装编号 <context>，并先把 citations 溯源字典推给前端准备渲染角标
         context_xml, citations = _build_context(valid_hits)
@@ -137,11 +141,11 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 
 
 def _is_low_score(hits: list[SearchHit], min_rerank_score: float) -> bool:
-    """硬拒答判定：兼容 Reranker 故障降级为 RRF 分数（约 0.01~0.03）的场景，防止降级时全量误杀。"""
+    """硬拒答判定：Reranker 正常时用 Rerank 阈值；降级时用 RRF 阈值，防止单路召回的无关内容以 0.5 分通过。"""
     if not hits:
         return True
     top1 = hits[0]
-    return (top1.score < 0.020) if top1.degraded else (top1.score < min_rerank_score)
+    return (top1.score < DEGRADED_MIN_RRF_SCORE) if top1.degraded else (top1.score < min_rerank_score)
 
 
 def _build_context(hits: list[SearchHit]) -> tuple[str, list[Citation]]:
