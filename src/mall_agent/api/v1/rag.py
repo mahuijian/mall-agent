@@ -2,12 +2,15 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Request
+from starlette.responses import StreamingResponse
 
+from mall_agent.core.config import get_settings
 from mall_agent.core.exceptions import AppError, ErrorCode
 from mall_agent.core.responses import ApiResponse
 from mall_agent.rag.hybrid_ingest import run_hybrid_ingest
-from mall_agent.schemas.rag import HybridIngestData, HybridIngestDocResult, HybridIngestRequest
+from mall_agent.rag.rag_generator import RagGenerator
+from mall_agent.schemas.rag import HybridIngestData, HybridIngestDocResult, HybridIngestRequest, RagChatRequest
 
 router = APIRouter(prefix="/rag", tags=["知识库"])
 
@@ -41,4 +44,18 @@ async def trigger_hybrid_ingest(
                 for item in summary.results
             ],
         )
+    )
+
+
+@router.post("/ask/stream", summary="流式 RAG 问答")
+async def ask_stream(body: RagChatRequest, request: Request) -> StreamingResponse:
+    # rag_generator 与 tenant_id 均从服务端可信上下文获取（绝不让前端传 tenant_id 防越权）
+    generator: RagGenerator = request.app.state.rag_generator
+    tenant_id: str = get_settings().rag.tenant
+
+    return StreamingResponse(
+        generator.stream_answer(raw_query = body.message, tenant_id=tenant_id, history=body.history, module=body.module),
+        media_type="text/event-stream",
+        # X-Accel-Buffering: no 用于禁止 Nginx 缓冲，否则流式打字机效果会被攒成整段一次性吐出
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

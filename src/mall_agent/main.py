@@ -9,6 +9,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from openai import AsyncOpenAI
+from qdrant_client import QdrantClient
+from sentence_transformers import SentenceTransformer
 
 from mall_agent.api.deps import get_token_counter
 from mall_agent.api.v1.router import api_router
@@ -17,6 +20,12 @@ from mall_agent.core.exception_handlers import register_exception_handlers
 from mall_agent.core.logging import setup_logging
 from mall_agent.core.middleware import install_request_id_middleware
 from mall_agent.infrastructure.db.session import engine
+from mall_agent.infrastructure.llm.client import LLMClient
+from mall_agent.rag.hybrid_search import HybridRetriever, USE_LOCAL_RERANKER
+from mall_agent.rag.ingest import MODEL_NAME
+from mall_agent.rag.query_rewriter import QueryRewriter
+from mall_agent.rag.rag_generator import RagGenerator
+from mall_agent.rag.reranker import LocalCrossEncoderReranker, NoopReranker
 from mall_agent.services.chat_service import static_prefix_tokens
 
 logger = logging.getLogger(__name__)
@@ -27,14 +36,40 @@ def create_app() -> FastAPI:
     setup_logging(settings.app.log_level)
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 启动检查：静态前缀不足 1024 Token 时，前缀缓存无法生效，提前告警
         tokens = static_prefix_tokens(get_token_counter())
         if tokens < settings.agent.cache_prefix_min_tokens:
             logger.warning("静态前缀仅 %d Token，低于缓存最小长度 %d，Prompt Caching 不会生效",
                            tokens, settings.agent.cache_prefix_min_tokens)
-        yield
-        await engine.dispose()        # 关闭时释放连接池
+
+        # 初始化 RAG 依赖：供 /api/v1/rag/ask/stream 从 app.state 读取
+        qdrant = QdrantClient(url=settings.rag.qdrant_url)
+        embed_model = SentenceTransformer(MODEL_NAME)
+        reranker = LocalCrossEncoderReranker() if USE_LOCAL_RERANKER else NoopReranker()
+        retriever = HybridRetriever(
+            qdrant=qdrant,
+            embed_model=embed_model,
+            reranker=reranker,
+        )
+        openai_client = AsyncOpenAI(
+            api_key=settings.llm.api_key.get_secret_value(),
+            base_url=settings.llm.base_url or None,
+            timeout=settings.llm.timeout_seconds,
+            max_retries=settings.llm.max_retries,
+        )
+        app.state.rag_generator = RagGenerator(
+            retriever=retriever,
+            openai_client=openai_client,
+            query_rewriter=QueryRewriter(LLMClient(settings.llm)),
+        )
+
+        try:
+            yield
+        finally:
+            await openai_client.close()
+            qdrant.close()
+            await engine.dispose()        # 关闭时释放连接池
 
     app = FastAPI(title=settings.app.display_name, version=settings.app.version,
                   lifespan=lifespan)

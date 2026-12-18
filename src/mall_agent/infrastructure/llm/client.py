@@ -61,7 +61,7 @@ class LLMClient:
         self._settings = s
         self._client = AsyncOpenAI(
             api_key=s.api_key.get_secret_value(),
-            base_url=s.base_url or None,     # 空字符串视为未配置
+            base_url=s.base_url or None,
             timeout=s.timeout_seconds,
             max_retries=s.max_retries,
         )
@@ -92,3 +92,34 @@ class LLMClient:
             usage=parse_usage(resp.usage),
             latency_ms=latency_ms,
         )
+
+    async def chat_query_rewrite(self, model: str,
+                   messages: list[dict[str, Any]],
+                   temperature: float = 0.2) -> str:
+        kwargs: dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature}
+
+        start = time.perf_counter()
+        try:
+            resp = await self._client.chat.completions.create(**kwargs)
+        except APIError as exc:
+            logger.exception("LLM 调用失败 model=%s", model)
+            raise AppError(ErrorCode.LLM_UNAVAILABLE, "智能客服繁忙，请稍后重试",
+                           http_status=503) from exc
+        latency_ms = int((time.perf_counter() - start) * 1000)
+        logger.info("chat_query_rewrite response=%s, 耗时=%s", resp.choices[0].message, latency_ms)
+        return resp.choices[0].message.content or ''.strip().strip("\"'")
+
+
+    async def chat_stream(self, model: str, messages: list[dict[str, Any]],
+                          temperature=0.1):
+        stream = await self._client.chat.completions.create(
+            model= model,
+            messages=messages,
+            stream=True,
+            stream_options={
+                "include_usage": True
+            },
+            temperature= temperature
+        )
+
+        return stream

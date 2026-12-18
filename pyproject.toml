@@ -18,6 +18,8 @@ dependencies = [
     "sentence-transformers>=6.3.0",
     "jieba>=0.42.1",
     "rank-bm25>=0.2.2",
+    "citations>=0.7.0",
+    "citation>=0.0.2",
 ]
 
 # PEP 735 依赖组：只在开发、测试、CI 中安装，不进入生产镜像

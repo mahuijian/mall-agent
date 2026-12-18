@@ -40,7 +40,7 @@ class SearchHit:
     score: float          # Rerank 分数（降级时为 RRF 分数）
     child_text: str       # 命中的子块（用于调试日志与高亮）
     parent_text: str      # 喂给 LLM 的完整父块上下文
-    degraded: bool = False
+    degraded: bool = False   # 是否走了降级路径（如 Rerank 服务不可用时回退到 RRF）
 
 
 class HybridRetriever:
