@@ -6,9 +6,11 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
 from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
@@ -21,7 +23,7 @@ from mall_agent.core.logging import setup_logging
 from mall_agent.core.middleware import install_request_id_middleware
 from mall_agent.infrastructure.db.session import engine
 from mall_agent.infrastructure.llm.client import LLMClient
-from mall_agent.rag.hybrid_search import HybridRetriever, USE_LOCAL_RERANKER
+from mall_agent.rag.hybrid_search import USE_LOCAL_RERANKER, HybridRetriever
 from mall_agent.rag.ingest import MODEL_NAME
 from mall_agent.rag.query_rewriter import QueryRewriter
 from mall_agent.rag.rag_generator import RagGenerator
@@ -29,6 +31,7 @@ from mall_agent.rag.reranker import LocalCrossEncoderReranker, NoopReranker
 from mall_agent.services.chat_service import static_prefix_tokens
 
 logger = logging.getLogger(__name__)
+_WEB_DIST_DIR = Path(__file__).resolve().parents[2] / "web" / "dist"
 
 
 def create_app() -> FastAPI:
@@ -83,6 +86,9 @@ def create_app() -> FastAPI:
     @app.get("/healthz", tags=["运维"], summary="健康检查")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    if _WEB_DIST_DIR.is_dir():
+        app.mount("/", StaticFiles(directory=str(_WEB_DIST_DIR), html=True), name="web")
 
     return app
 

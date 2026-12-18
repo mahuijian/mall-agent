@@ -1,5 +1,6 @@
 """请求与响应 DTO"""
 import uuid
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,6 +11,10 @@ class CreateSessionRequest(BaseModel):
 
 
 class CreateSessionData(BaseModel):
+    session_id: uuid.UUID
+
+
+class DeleteSessionData(BaseModel):
     session_id: uuid.UUID
 
 
@@ -41,3 +46,20 @@ class SessionDetailData(BaseModel):
     active_messages: int
     active_tokens_est: int
     recent_messages: list[dict[str, Any]]
+
+
+class SessionListItem(BaseModel):
+    session_id: uuid.UUID
+    title: str | None
+    channel: str
+    status: str
+    summary_version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class SessionListData(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    items: list[SessionListItem]

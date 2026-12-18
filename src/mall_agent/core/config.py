@@ -77,7 +77,7 @@ class SecuritySettings(BaseModel):
 
 class RagSettings(BaseModel):
     """RAG 与 Qdrant 配置。"""
-    tenant: str = Field(min_length=1)
+    tenant: str = Field("8888", min_length=1)
     qdrant_url: str = Field(min_length=1)
 
 

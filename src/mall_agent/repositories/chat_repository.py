@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mall_agent.infrastructure.db.models import ChatMessage, ChatSession, LlmCallLog
@@ -30,10 +30,42 @@ class ChatRepository:
     async def get_session(self, session_id: uuid.UUID) -> ChatSession | None:
         return await self._db.get(ChatSession, session_id)
 
+    async def list_sessions_by_user(
+        self,
+        user_id: int,
+        *,
+        status: str | None = None,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> tuple[list[ChatSession], int]:
+        """按用户分页查询会话列表，按最近更新时间倒序返回 (当前页记录, 总条数)。"""
+        conditions = [ChatSession.user_id == user_id]
+        if status is not None:
+            conditions.append(ChatSession.status == status)
+
+        count_stmt = select(func.count()).select_from(ChatSession).where(*conditions)
+        total = int((await self._db.execute(count_stmt)).scalar_one())
+        if total == 0:
+            return [], 0
+
+        stmt = (
+            select(ChatSession)
+            .where(*conditions)
+            .order_by(ChatSession.updated_at.desc(), ChatSession.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        sessions = list((await self._db.execute(stmt)).scalars().all())
+        return sessions, total
+
     async def get_session_for_update(self, session_id: uuid.UUID) -> ChatSession | None:
         """SELECT ... FOR UPDATE：同一会话的并发请求排队执行，防止历史顺序错乱。"""
         stmt = select(ChatSession).where(ChatSession.id == session_id).with_for_update()
         return (await self._db.execute(stmt)).scalar_one_or_none()
+
+    async def delete_session(self, session: ChatSession) -> None:
+        """物理删除会话（关联消息通过外键 ON DELETE CASCADE 自动清理，调用日志置空）。"""
+        await self._db.delete(session)
 
     async def list_active_messages(self, session_id: uuid.UUID) -> list[ChatMessage]:
         """读取未归档消息，按自增 ID 排序，即时间顺序。"""

@@ -18,4 +18,9 @@ __pycache__/
 # 运行产物
 output/
 
+# Web 前端
+web/node_modules/
+web/dist/
+
+
 

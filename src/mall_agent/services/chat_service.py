@@ -6,16 +6,16 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from mall_agent.agent.prompts import SYSTEM_PROMPT, build_runtime_block
-from mall_agent.agent.tools import ToolExecutor, TOOL_SCHEMAS
+from mall_agent.agent.tools import TOOL_SCHEMAS, ToolExecutor
 from mall_agent.core.config import get_settings
-from mall_agent.core.exceptions import ErrorCode, AppError
+from mall_agent.core.exceptions import AppError, ErrorCode
 from mall_agent.infrastructure.db.models import ChatSession
 from mall_agent.infrastructure.llm.client import LLMClient
 from mall_agent.memory.context_trimmer import ContextTrimmer
-from mall_agent.memory.message_protocol import to_openai_message, ensure_tool_protocol
+from mall_agent.memory.message_protocol import ensure_tool_protocol, to_openai_message
 from mall_agent.memory.token_counter import TokenCounter
 from mall_agent.repositories.chat_repository import ChatRepository
-from mall_agent.schemas.chat import SessionDetailData
+from mall_agent.schemas.chat import SessionDetailData, SessionListData, SessionListItem
 
 MAX_TOOL_ROUNDS_HINT = "工具调用次数超过上限，请稍后重试"
 
@@ -63,6 +63,37 @@ class ChatService:
             session = await self._repo.create_session(user_id, title)
             return session.id
 
+    async def list_sessions(
+        self,
+        user_id: int,
+        *,
+        status: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> SessionListData:
+        normalized_status = status.strip() if status and status.strip() else None
+        offset = (page - 1) * page_size
+        sessions, total = await self._repo.list_sessions_by_user(
+            user_id, status=normalized_status, offset=offset, limit=page_size
+        )
+        return SessionListData(
+            total=total,
+            page=page,
+            page_size=page_size,
+            items=[
+                SessionListItem(
+                    session_id=s.id,
+                    title=s.title,
+                    channel=s.channel,
+                    status=s.status,
+                    summary_version=s.summary_version,
+                    created_at=s.created_at,
+                    updated_at=s.updated_at,
+                )
+                for s in sessions
+            ],
+        )
+
     async def get_session_detail(self, session_id: uuid.UUID, user_id: int) -> SessionDetailData:
         session = self._assert_owner(await self._repo.get_session(session_id), user_id)
         active = await self._repo.list_active_messages(session_id)
@@ -74,6 +105,13 @@ class ChatService:
             active_tokens_est=sum(r.token_count for r in active),
             recent_messages=[to_openai_message(r) for r in active[-6:]],
         )
+
+    async def delete_session(self, session_id: uuid.UUID, user_id: int) -> None:
+        async with self._db.begin():
+            session = self._assert_owner(
+                await self._repo.get_session_for_update(session_id), user_id
+            )
+            await self._repo.delete_session(session)
 
     async def chat(self, session_id: uuid.UUID, user_id: int, user_text: str) -> ChatResult:
         async with self._db.begin():  # 整个方法是一个事务：成功提交，异常回滚
