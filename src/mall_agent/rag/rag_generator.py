@@ -114,6 +114,7 @@ class RagGenerator:
                 if delta:
                     answer_parts.append(delta)
                     yield _sse("delta", {"content": delta})
+                    await asyncio.sleep(0.05)
         finally:
             # 生产关键：一旦前端用户关掉网页中断流，立即关闭上游连接停止大模型继续推理计费！
             await stream.close()
