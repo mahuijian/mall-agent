@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from typing import Any
 
@@ -46,6 +47,7 @@ class QueryRewriter:
             rewritten = await asyncio.wait_for(self._llm.chat_query_rewrite(model=llm_config.chat_model,
                                                                             messages=build_request_messages(prompt),
                                                                             temperature=0.0), timeout_sec)
+            logger.info(f"改写query rewritten query llm response: {rewritten}")
             return rewritten or clean_query
 
         except Exception as e:
@@ -57,4 +59,6 @@ def build_request_messages(user_text: str) -> list[dict[str, Any]]:
     """组装请求消息。顺序即缓存策略：稳定内容在前，易变内容在后。"""
     messages: list[dict[str, Any]] = [{"role": "system", "content": REWRITE_SYSTEM_PROMPT},
                                       {"role": "user", "content": user_text}]
+
+    logger.info(f"改写query rewritten query llm request message {json.dumps(messages)}")
     return messages

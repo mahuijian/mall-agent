@@ -100,6 +100,7 @@ class RagGenerator:
         except APIError as exc:
             logger.exception("LLM stream failed")
             yield _sse("error", {"message": "智能客服繁忙，请稍后重试"})
+            await asyncio.sleep(0.5)
             return
 
         answer_parts: list[str] = []
