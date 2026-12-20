@@ -103,7 +103,7 @@ class ChatService:
             summary_version=session.summary_version,
             active_messages=len(active),
             active_tokens_est=sum(r.token_count for r in active),
-            recent_messages=[to_openai_message(r) for r in active[-6:]],
+            recent_messages=[to_openai_message(r) for r in active],
         )
 
     async def delete_session(self, session_id: uuid.UUID, user_id: int) -> None:
@@ -175,7 +175,27 @@ class ChatService:
                 messages.append(tool_msg)
                 new_msgs.append(tool_msg)
 
-        raise AppError(ErrorCode.TOOL_ROUNDS_EXCEEDED, MAX_TOOL_ROUNDS_HINT, http_status=500)
+        # raise AppError(ErrorCode.TOOL_ROUNDS_EXCEEDED, MAX_TOOL_ROUNDS_HINT, http_status=500)
+
+        # 达到 max_tool_rounds 上限时：不再传入 tools 参数，强制模型基于已搜集到的证据做最终回答
+        fallback_prompt = {
+            "role": "system",
+            "content": "【步数限制提示】已达最大工具调用轮次，请勿再请求工具，直接严格依据上述已获取的工具结果回答；若尚未查到有效依据，请如实告知用户暂未查到。",
+        }
+        final_result = await self._llm.chat(
+            model=llm_cfg.chat_model,
+            messages=[*messages, fallback_prompt],
+            tools=None,  # 关键：拔掉工具箱，保证 100% 收敛出文本回复
+            temperature=llm_cfg.chat_temperature,
+        )
+        await self._repo.add_llm_call_log(session_id, "chat", final_result)
+        cached_total += final_result.usage.cached_tokens
+        final_msg = final_result.message
+        new_msgs.append(final_msg)
+        return new_msgs, final_msg.get("content") or "", cached_total
+
+
+
 
     @staticmethod
     def _assert_owner(session: ChatSession | None, user_id: int) -> ChatSession:

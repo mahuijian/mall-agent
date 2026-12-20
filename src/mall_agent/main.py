@@ -67,6 +67,9 @@ def create_app() -> FastAPI:
             query_rewriter=QueryRewriter(LLMClient(settings.llm)),
         )
 
+        app.state.qdrant = qdrant
+        app.state.retriever = retriever
+
         try:
             yield
         finally:

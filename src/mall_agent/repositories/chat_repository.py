@@ -71,7 +71,7 @@ class ChatRepository:
         """读取未归档消息，按自增 ID 排序，即时间顺序。"""
         stmt = (
             select(ChatMessage)
-            .where(ChatMessage.session_id == session_id, ChatMessage.is_archived.is_(False))
+            .where(ChatMessage.session_id == session_id)
             .order_by(ChatMessage.id)
         )
         return list((await self._db.execute(stmt)).scalars().all())
