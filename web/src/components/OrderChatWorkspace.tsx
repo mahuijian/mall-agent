@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowUpRight,
   Bot,
   Check,
   ChevronDown,
@@ -16,6 +17,10 @@ import {
   Loader2,
   MessageSquare,
   PackageSearch,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   RefreshCw,
   RotateCcw,
   Search,
@@ -83,7 +88,22 @@ function formatJsonPretty(raw: string | null | undefined): string {
 function formatTime(iso: string): string {
   try {
     const d = new Date(iso);
-    return d.toLocaleTimeString('zh-CN', {
+    if (Number.isNaN(d.getTime())) return iso;
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    if (sameDay) {
+      return d.toLocaleTimeString('zh-CN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+    }
+    return d.toLocaleString('zh-CN', {
+      month: '2-digit',
+      day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
@@ -134,7 +154,7 @@ function reconstructTurnsFromProtocol(
         id: `srv-${sessionId}-u-${idx}`,
         role: 'user',
         content: m.content,
-        timestamp: fallbackIso,
+        timestamp: m.created_at || fallbackIso,
       });
       return;
     }
@@ -154,7 +174,7 @@ function reconstructTurnsFromProtocol(
           id: `srv-${sessionId}-a-${idx}`,
           role: 'assistant',
           content: m.content,
-          timestamp: fallbackIso,
+          timestamp: m.created_at || fallbackIso,
           toolSteps: pendingTools.length > 0 ? [...pendingTools] : undefined,
         });
         pendingTools = [];
@@ -176,7 +196,7 @@ function reconstructTurnsFromProtocol(
         id: `srv-${sessionId}-a-${idx}`,
         role: 'assistant',
         content: m.content,
-        timestamp: fallbackIso,
+        timestamp: m.created_at || fallbackIso,
         toolSteps: pendingTools.length > 0 ? [...pendingTools] : undefined,
       });
       pendingTools = [];
@@ -251,6 +271,23 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+
+  const [leftCollapsed, setLeftCollapsed] = useState<boolean>(() => {
+    return localStorage.getItem('mall_agent_chat_left_collapsed') === '1';
+  });
+  const [rightCollapsed, setRightCollapsed] = useState<boolean>(() => {
+    return localStorage.getItem('mall_agent_chat_right_collapsed') === '1';
+  });
+
+  const toggleLeftSidebar = (collapsed: boolean) => {
+    setLeftCollapsed(collapsed);
+    localStorage.setItem('mall_agent_chat_left_collapsed', collapsed ? '1' : '0');
+  };
+
+  const toggleRightSidebar = (collapsed: boolean) => {
+    setRightCollapsed(collapsed);
+    localStorage.setItem('mall_agent_chat_right_collapsed', collapsed ? '1' : '0');
+  };
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -653,11 +690,18 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
               m.role
             )}
           </span>
-          {m.tool_call_id && (
-            <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-              {m.tool_call_id.slice(0, 14)}
-            </span>
-          )}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {m.tool_call_id && (
+              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                {m.tool_call_id.slice(0, 10)}
+              </span>
+            )}
+            {m.created_at && (
+              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                {formatTime(m.created_at)}
+              </span>
+            )}
+          </div>
         </div>
 
         {hasTools &&
@@ -690,25 +734,36 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
   return (
     <div className="workspace-main">
       {/* 左侧服务端会话列表 (GET /api/v1/chat/sessions) */}
-      <aside className="sidebar-left">
-        <div className="pane-header">
-          <div className="pane-title">
-            <span className="pane-title-icon">
-              <MessageSquare size={14} />
-            </span>
-            <span>会话列表</span>
-            <span className="badge badge-accent mono">{totalSessions}</span>
+      {!leftCollapsed && (
+        <aside className="sidebar-left">
+          <div className="pane-header">
+            <div className="pane-title">
+              <span className="pane-title-icon">
+                <MessageSquare size={14} />
+              </span>
+              <span>会话列表</span>
+              <span className="badge badge-accent mono">{totalSessions}</span>
+            </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+              <button
+                type="button"
+                className="btn-icon"
+                title="刷新 GET /api/v1/chat/sessions"
+                disabled={loadingList}
+                onClick={() => void fetchSessionList()}
+              >
+                <RefreshCw size={14} className={loadingList ? 'spin' : ''} />
+              </button>
+              <button
+                type="button"
+                className="btn-icon"
+                title="收起左侧会话列表"
+                onClick={() => toggleLeftSidebar(true)}
+              >
+                <PanelLeftClose size={15} />
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            className="btn-icon"
-            title="刷新 GET /api/v1/chat/sessions"
-            disabled={loadingList}
-            onClick={() => void fetchSessionList()}
-          >
-            <RefreshCw size={14} className={loadingList ? 'spin' : ''} />
-          </button>
-        </div>
 
         <div className="new-session-box">
           <input
@@ -930,11 +985,24 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
           </div>
         </form>
       </aside>
+      )}
 
       {/* 中间主对话窗口 */}
       <section className="center-pane">
         <div className="chat-header-bar">
-          <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            {leftCollapsed && (
+              <button
+                type="button"
+                className="sidebar-toggle-btn"
+                title="展开左侧会话列表"
+                onClick={() => toggleLeftSidebar(false)}
+              >
+                <PanelLeftOpen size={15} />
+                <span>会话 ({totalSessions})</span>
+              </button>
+            )}
+            <div style={{ minWidth: 0 }}>
             <div
               style={{
                 fontWeight: 680,
@@ -981,6 +1049,7 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
                 <span>多轮记忆上下文 · 自动调用订单与物流工具核验事实</span>
               )}
             </div>
+            </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
@@ -1022,6 +1091,18 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
                 </span>
               </button>
             )}
+
+            {rightCollapsed && (
+              <button
+                type="button"
+                className="sidebar-toggle-btn"
+                title="展开右侧会话记忆与工具透视面板"
+                onClick={() => toggleRightSidebar(false)}
+              >
+                <PanelRightOpen size={15} />
+                <span>记忆透视</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1038,22 +1119,49 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
 
           {activeMessages.length === 0 ? (
             <div className="empty-hero">
-              <div className="hero-badge-row">
-                <span className="badge badge-accent">
-                  <Sparkles size={11} /> OpenAI Tool Calling
-                </span>
-                <span className="badge badge-tool">
-                  <Wrench size={11} /> 订单 & 物流实时查询
-                </span>
-                <span className="badge badge-success">
-                  <Zap size={11} /> Prompt 前缀缓存优化
-                </span>
+              <div className="hero-top-row">
+                <div>
+                  <div className="hero-badge-row">
+                    <span className="badge badge-accent">
+                      <Sparkles size={11} /> ReAct 工具编排引擎
+                    </span>
+                    <span className="badge badge-tool">
+                      <Wrench size={11} /> 订单 & 物流实时核验
+                    </span>
+                    <span className="badge badge-success">
+                      <Zap size={11} /> Prefix Cache 前缀加速
+                    </span>
+                  </div>
+                  <h2>商城智能订单客服中枢</h2>
+                  <p>
+                    当前鉴权身份 <code className="md-inline-code">X-User-Id: {userId}</code>。
+                    支持多轮订单与物流事实核验、滚动摘要记忆压缩及会话级行锁并发保护。
+                  </p>
+                </div>
+                <div className="hero-orb">
+                  <Bot size={23} />
+                </div>
               </div>
-              <h2>您好，我是商城智能客服助手</h2>
-              <p>
-                当前登录身份为 <code className="md-inline-code">X-User-Id: {userId}</code>。
-                您可以直接查询本人名下订单状态、物流运单号或咨询售后退换货政策，系统会自动维护多轮会话记忆与滚动摘要。
-              </p>
+
+              <div className="pipeline-strip">
+                <div className="pipeline-step">
+                  <span className="pipeline-step-num">STAGE 01</span>
+                  <span className="pipeline-step-label">行锁与归属鉴权</span>
+                </div>
+                <div className="pipeline-step">
+                  <span className="pipeline-step-num">STAGE 02</span>
+                  <span className="pipeline-step-label">滚动摘要与滑窗裁剪</span>
+                </div>
+                <div className="pipeline-step">
+                  <span className="pipeline-step-num">STAGE 03</span>
+                  <span className="pipeline-step-label">工具调用与数据库核验</span>
+                </div>
+                <div className="pipeline-step">
+                  <span className="pipeline-step-num">STAGE 04</span>
+                  <span className="pipeline-step-label">前缀缓存与事实回复</span>
+                </div>
+              </div>
+
               <div className="prompt-grid">
                 {ORDER_QUICK_PROMPTS.map((item) => {
                   const IconComp = item.icon;
@@ -1066,8 +1174,11 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
                       onClick={() => void handleSendMessage(item.text)}
                     >
                       <span className="prompt-chip-tag">
-                        <IconComp size={12} />
-                        {item.tag}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <IconComp size={12} />
+                          {item.tag}
+                        </span>
+                        <ArrowUpRight size={13} />
                       </span>
                       <span>{item.text}</span>
                     </button>
@@ -1271,26 +1382,37 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
       </section>
 
       {/* 右侧会话记忆与协议流透视面板 */}
-      <aside className="inspector-right">
-        <div className="pane-header">
-          <div className="pane-title">
-            <span className="pane-title-icon">
-              <History size={14} />
-            </span>
-            <span>会话记忆与工具透视</span>
+      {!rightCollapsed && (
+        <aside className="inspector-right">
+          <div className="pane-header">
+            <div className="pane-title">
+              <span className="pane-title-icon">
+                <History size={14} />
+              </span>
+              <span>会话记忆与工具透视</span>
+            </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {activeSessionId && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={loadingDetail}
+                  onClick={() => void refreshSessionDetail(activeSessionId)}
+                >
+                  <RefreshCw size={12} className={loadingDetail ? 'spin' : ''} />
+                  <span>同步</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-icon"
+                title="收起右侧记忆透视面板"
+                onClick={() => toggleRightSidebar(true)}
+              >
+                <PanelRightClose size={15} />
+              </button>
+            </div>
           </div>
-          {activeSessionId && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={loadingDetail}
-              onClick={() => void refreshSessionDetail(activeSessionId)}
-            >
-              <RefreshCw size={12} className={loadingDetail ? 'spin' : ''} />
-              <span>同步</span>
-            </button>
-          )}
-        </div>
 
         <div className="pane-body-scroll">
           {!activeSessionId ? (
@@ -1390,6 +1512,7 @@ export const OrderChatWorkspace: React.FC<OrderChatWorkspaceProps> = ({ userId }
           )}
         </div>
       </aside>
+      )}
     </div>
   );
 };

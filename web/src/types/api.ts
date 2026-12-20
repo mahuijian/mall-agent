@@ -116,6 +116,7 @@ export interface ProtocolMessage {
   tool_calls?: ToolCallItem[];
   tool_call_id?: string;
   name?: string;
+  created_at?: string | null;
 }
 
 export interface SessionDetailData {

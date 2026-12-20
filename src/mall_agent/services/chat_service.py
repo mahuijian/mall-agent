@@ -103,7 +103,10 @@ class ChatService:
             summary_version=session.summary_version,
             active_messages=len(active),
             active_tokens_est=sum(r.token_count for r in active),
-            recent_messages=[to_openai_message(r) for r in active],
+            recent_messages=[
+                {**to_openai_message(r), "created_at": r.created_at.isoformat()}
+                for r in active
+            ],
         )
 
     async def delete_session(self, session_id: uuid.UUID, user_id: int) -> None:

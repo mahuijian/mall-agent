@@ -4,7 +4,9 @@ import {
   Bot,
   DatabaseZap,
   ExternalLink,
-  ShoppingBag,
+  MoonStar,
+  Sparkles,
+  Sun,
   UserCheck,
 } from 'lucide-react';
 import { checkHealth } from './api/client';
@@ -13,12 +15,24 @@ import { OrderChatWorkspace } from './components/OrderChatWorkspace';
 import { RagWorkspace } from './components/RagWorkspace';
 
 type ActiveTab = 'chat' | 'rag' | 'ingest';
+type ThemeMode = 'dark' | 'light';
 
 const USER_ID_STORAGE_KEY = 'mall_agent_user_id';
+const THEME_STORAGE_KEY = 'mall_agent_theme';
 const PRESET_UIDS = [1001, 1002];
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('chat');
+
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return saved === 'light' ? 'light' : 'dark';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  }, [theme]);
 
   const [userIdInput, setUserIdInput] = useState<string>(() => {
     return localStorage.getItem(USER_ID_STORAGE_KEY) || '1001';
@@ -70,14 +84,14 @@ export const App: React.FC = () => {
       <header className="topbar">
         <div className="brand-group">
           <div className="brand-mark">
-            <ShoppingBag size={19} />
+            <Sparkles size={19} />
           </div>
           <div>
             <div className="brand-title">
               <span>商城智能体 · Mall Agent</span>
-              <span className="brand-tag">v0.1</span>
+              <span className="brand-tag">ENTERPRISE</span>
             </div>
-            <div className="brand-subtitle">订单智能客服 Agent 与混合检索 RAG 工作台</div>
+            <div className="brand-subtitle">订单智能客服 Agent 与混合检索 RAG 中枢控制台</div>
           </div>
         </div>
 
@@ -150,6 +164,16 @@ export const App: React.FC = () => {
 
           <button
             type="button"
+            className="theme-toggle-btn"
+            title={theme === 'dark' ? '当前：曜石极光深色 · 点击切换流光浅色' : '当前：流光浅色 · 点击切换曜石极光深色'}
+            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          >
+            {theme === 'dark' ? <MoonStar size={13} /> : <Sun size={13} />}
+            <span>{theme === 'dark' ? '曜石深色' : '流光浅色'}</span>
+          </button>
+
+          <button
+            type="button"
             className="health-pill"
             title="点击检测 GET /healthz"
             onClick={() => void probeHealth()}
@@ -157,14 +181,14 @@ export const App: React.FC = () => {
             <span className={`status-dot ${healthState.status}`} />
             <span>
               {healthState.status === 'ok'
-                ? `服务在线${
+                ? `在线${
                     typeof healthState.latencyMs === 'number'
                       ? ` · ${healthState.latencyMs}ms`
                       : ''
                   }`
                 : healthState.status === 'checking'
                 ? '检测中...'
-                : '服务离线'}
+                : '离线'}
             </span>
           </button>
 
@@ -175,7 +199,7 @@ export const App: React.FC = () => {
             className="docs-link"
             title="打开 FastAPI OpenAPI 文档"
           >
-            <span>API 文档</span>
+            <span>OpenAPI</span>
             <ExternalLink size={12} />
           </a>
         </div>

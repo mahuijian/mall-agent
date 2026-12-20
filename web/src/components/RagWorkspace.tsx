@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpRight,
   BookOpen,
   BookOpenCheck,
   ChevronDown,
@@ -9,6 +10,8 @@ import {
   Filter,
   GitBranch,
   Layers,
+  PanelRightClose,
+  PanelRightOpen,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -76,6 +79,14 @@ export const RagWorkspace: React.FC<RagWorkspaceProps> = ({ onNavigateIngest }) 
   const [inspectedTurnId, setInspectedTurnId] = useState<string | null>(null);
   const [selectedRefId, setSelectedRefId] = useState<number | null>(null);
   const [expandedParents, setExpandedParents] = useState<Record<string, boolean>>({});
+  const [rightCollapsed, setRightCollapsed] = useState<boolean>(() => {
+    return localStorage.getItem('mall_agent_rag_right_collapsed') === '1';
+  });
+
+  const toggleRightSidebar = (collapsed: boolean) => {
+    setRightCollapsed(collapsed);
+    localStorage.setItem('mall_agent_rag_right_collapsed', collapsed ? '1' : '0');
+  };
 
   const abortRef = useRef<AbortController | null>(null);
   const streamEndRef = useRef<HTMLDivElement | null>(null);
@@ -238,6 +249,9 @@ export const RagWorkspace: React.FC<RagWorkspaceProps> = ({ onNavigateIngest }) 
   };
 
   const handleCitationClick = (turnId: string, refId: number) => {
+    if (rightCollapsed) {
+      toggleRightSidebar(false);
+    }
     setInspectedTurnId(turnId);
     setSelectedRefId(refId);
     setTimeout(() => {
@@ -245,7 +259,7 @@ export const RagWorkspace: React.FC<RagWorkspaceProps> = ({ onNavigateIngest }) 
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
-    }, 30);
+    }, 50);
   };
 
   const toggleExpandParent = (key: string) => {
@@ -322,44 +336,88 @@ export const RagWorkspace: React.FC<RagWorkspaceProps> = ({ onNavigateIngest }) 
               <RotateCcw size={12} />
               <span>新对话</span>
             </button>
+
+            {rightCollapsed && (
+              <button
+                type="button"
+                className="sidebar-toggle-btn"
+                title="展开右侧检索溯源面板"
+                onClick={() => toggleRightSidebar(false)}
+              >
+                <PanelRightOpen size={15} />
+                <span>
+                  检索溯源
+                  {inspectedTurn?.citations && inspectedTurn.citations.length > 0
+                    ? ` (${inspectedTurn.citations.length})`
+                    : ''}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
         <div className="chat-stream">
           {turns.length === 0 ? (
             <div className="empty-hero">
-              <div className="hero-badge-row">
-                <span className="badge badge-accent">
-                  <Sparkles size={11} /> 多轮指代消解改写
-                </span>
-                <span className="badge badge-success">
-                  <ShieldCheck size={11} /> 0.30 阈值低分硬拒答
-                </span>
-                <span className="badge badge-tool">
-                  <Layers size={11} /> Small-to-Big 父子块还原
-                </span>
+              <div className="hero-top-row">
+                <div>
+                  <div className="hero-badge-row">
+                    <span className="badge badge-accent">
+                      <Sparkles size={11} /> 多轮指代消解改写
+                    </span>
+                    <span className="badge badge-success">
+                      <ShieldCheck size={11} /> 0.30 阈值低分硬拒答
+                    </span>
+                    <span className="badge badge-tool">
+                      <Layers size={11} /> Small-to-Big 父子块还原
+                    </span>
+                  </div>
+                  <h2>商城规则知识库 · 混合检索溯源引擎</h2>
+                  <p>
+                    严格依据命中语料生成流式回答并标注 <code className="md-inline-code">[1][2]</code> 角标。
+                    首次启动若尚未构建索引，请先前往{' '}
+                    <button
+                      type="button"
+                      onClick={onNavigateIngest}
+                      style={{
+                        border: 'none',
+                        background: 'none',
+                        padding: 0,
+                        color: 'var(--brand-600)',
+                        fontWeight: 650,
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                      }}
+                    >
+                      知识库入库管理
+                    </button>{' '}
+                    一键入库。
+                  </p>
+                </div>
+                <div className="hero-orb">
+                  <BookOpenCheck size={22} />
+                </div>
               </div>
-              <h2>商城规则知识库 · 零幻觉流式问答</h2>
-              <p>
-                所有回答严格基于检索命中的官方语料作答，并自动标注 <code className="md-inline-code">[1][2]</code> 角标。
-                首次使用若尚未写入向量库，请先前往{' '}
-                <button
-                  type="button"
-                  onClick={onNavigateIngest}
-                  style={{
-                    border: 'none',
-                    background: 'none',
-                    padding: 0,
-                    color: 'var(--brand-600)',
-                    fontWeight: 650,
-                    cursor: 'pointer',
-                    textDecoration: 'underline',
-                  }}
-                >
-                  知识库入库管理
-                </button>{' '}
-                一键完成语料切片与入库。
-              </p>
+
+              <div className="pipeline-strip">
+                <div className="pipeline-step">
+                  <span className="pipeline-step-num">STAGE 01</span>
+                  <span className="pipeline-step-label">多轮指代独立改写</span>
+                </div>
+                <div className="pipeline-step">
+                  <span className="pipeline-step-num">STAGE 02</span>
+                  <span className="pipeline-step-label">Dense + BM25 RRF 融合</span>
+                </div>
+                <div className="pipeline-step">
+                  <span className="pipeline-step-num">STAGE 03</span>
+                  <span className="pipeline-step-label">Cross-Encoder 精排门控</span>
+                </div>
+                <div className="pipeline-step">
+                  <span className="pipeline-step-num">STAGE 04</span>
+                  <span className="pipeline-step-label">父块还原与角标溯源</span>
+                </div>
+              </div>
+
               <div className="prompt-grid">
                 {RAG_QUICK_PROMPTS.map((item) => (
                   <button
@@ -368,7 +426,10 @@ export const RagWorkspace: React.FC<RagWorkspaceProps> = ({ onNavigateIngest }) 
                     className="prompt-chip"
                     onClick={() => void handleAsk(item.text)}
                   >
-                    <span className="prompt-chip-tag">{item.label}</span>
+                    <span className="prompt-chip-tag">
+                      <span>{item.label}</span>
+                      <ArrowUpRight size={13} />
+                    </span>
                     <span>{item.text}</span>
                   </button>
                 ))}
@@ -523,20 +584,31 @@ export const RagWorkspace: React.FC<RagWorkspaceProps> = ({ onNavigateIngest }) 
         </div>
       </section>
 
-      <aside className="inspector-right" style={{ width: 396 }}>
-        <div className="pane-header">
-          <div className="pane-title">
-            <span className="pane-title-icon">
-              <BookOpen size={14} />
-            </span>
-            <span>检索命中与原文溯源</span>
+      {!rightCollapsed && (
+        <aside className="inspector-right" style={{ width: 396 }}>
+          <div className="pane-header">
+            <div className="pane-title">
+              <span className="pane-title-icon">
+                <BookOpen size={14} />
+              </span>
+              <span>检索命中与原文溯源</span>
+            </div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {inspectedTurn?.citations && inspectedTurn.citations.length > 0 && (
+                <span className="badge badge-accent mono">
+                  {inspectedTurn.citations.length} 篇命中
+                </span>
+              )}
+              <button
+                type="button"
+                className="btn-icon"
+                title="收起右侧检索溯源面板"
+                onClick={() => toggleRightSidebar(true)}
+              >
+                <PanelRightClose size={15} />
+              </button>
+            </div>
           </div>
-          {inspectedTurn?.citations && inspectedTurn.citations.length > 0 && (
-            <span className="badge badge-accent mono">
-              {inspectedTurn.citations.length} 篇命中
-            </span>
-          )}
-        </div>
 
         <div className="pane-body-scroll">
           {!inspectedTurn ? (
@@ -729,6 +801,7 @@ export const RagWorkspace: React.FC<RagWorkspaceProps> = ({ onNavigateIngest }) 
           )}
         </div>
       </aside>
+      )}
     </div>
   );
 };
