@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from openai import AsyncOpenAI
 from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
@@ -23,6 +24,7 @@ from mall_agent.core.logging import setup_logging
 from mall_agent.core.middleware import install_request_id_middleware
 from mall_agent.infrastructure.db.session import engine
 from mall_agent.infrastructure.llm.client import LLMClient
+from mall_agent.langgraph.day2_fastapi_sse_server import create_ecommerce_graph
 from mall_agent.rag.hybrid_search import USE_LOCAL_RERANKER, HybridRetriever
 from mall_agent.rag.ingest import MODEL_NAME
 from mall_agent.rag.query_rewriter import QueryRewriter
@@ -37,6 +39,7 @@ _WEB_DIST_DIR = Path(__file__).resolve().parents[2] / "web" / "dist"
 def create_app() -> FastAPI:
     settings = get_settings()
     setup_logging(settings.app.log_level)
+    pg_dsn = settings.db.url.replace("postgresql+asyncpg://", "postgresql://", 1)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -71,7 +74,11 @@ def create_app() -> FastAPI:
         app.state.retriever = retriever
 
         try:
-            yield
+            # 保持 AsyncPostgresSaver 在整个应用运行期间存活，避免退出 async with 后连接提前关闭
+            async with AsyncPostgresSaver.from_conn_string(pg_dsn) as checkpointer:
+                await checkpointer.setup()
+                app.state.graph = create_ecommerce_graph(checkpointer)
+                yield
         finally:
             await openai_client.close()
             qdrant.close()

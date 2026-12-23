@@ -1,4 +1,9 @@
 import {
+  AfterSalesErrorEvent,
+  AfterSalesStepProgressEvent,
+  AfterSalesStreamEndEvent,
+  AfterSalesStreamRequest,
+  AfterSalesTokenDeltaEvent,
   ApiCallResult,
   ApiClientError,
   ApiResponse,
@@ -341,6 +346,133 @@ export async function streamRagAsk(
           break;
         case 'error':
           handlers.onError?.(parsed as RagErrorEvent);
+          break;
+        default:
+          break;
+      }
+    } catch {
+      // ignore malformed JSON frame
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let sepMatch = buffer.match(/\r?\n\r?\n/);
+      while (sepMatch && sepMatch.index !== undefined) {
+        const frame = buffer.slice(0, sepMatch.index);
+        buffer = buffer.slice(sepMatch.index + sepMatch[0].length);
+        if (frame.trim()) {
+          dispatchFrame(frame);
+        }
+        sepMatch = buffer.match(/\r?\n\r?\n/);
+      }
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      dispatchFrame(buffer);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/* ==================== 售后工单 LangGraph 多模式流式 SSE (/api/v1/after-sales) ==================== */
+
+export interface AfterSalesStreamHandlers {
+  onOpen?: (meta: { requestId: string | null }) => void;
+  onStepProgress?: (ev: AfterSalesStepProgressEvent, offsetMs: number) => void;
+  onTokenDelta?: (ev: AfterSalesTokenDeltaEvent, offsetMs: number) => void;
+  onStreamEnd?: (ev: AfterSalesStreamEndEvent, durationMs: number) => void;
+  onError?: (ev: AfterSalesErrorEvent, offsetMs: number) => void;
+}
+
+export async function streamAfterSalesChat(
+  body: AfterSalesStreamRequest,
+  handlers: AfterSalesStreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  const clientReqId = makeRequestId();
+  const t0 = performance.now();
+
+  let res: Response;
+  try {
+    res = await fetch('/api/v1/after-sales/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        'X-Request-Id': clientReqId,
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (signal?.aborted) return;
+    throw new ApiClientError({
+      message: '无法连接 LangGraph 售后流式接口，请确认后端服务已启动',
+      code: 0,
+      httpStatus: 0,
+      requestId: clientReqId,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  if (!res.ok) {
+    throw await parseErrorFromResponse(res, clientReqId);
+  }
+
+  const requestId = res.headers.get('X-Request-Id') || clientReqId;
+  handlers.onOpen?.({ requestId });
+
+  if (!res.body) {
+    throw new ApiClientError({
+      message: '浏览器不支持 ReadableStream 流式读取',
+      code: -1,
+      httpStatus: 500,
+      requestId,
+    });
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  const dispatchFrame = (rawFrame: string) => {
+    const lines = rawFrame.split(/\r?\n/);
+    let eventName = 'message';
+    const dataLines: string[] = [];
+
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+
+    if (dataLines.length === 0) return;
+    const rawData = dataLines.join('\n');
+    const offsetMs = Math.round(performance.now() - t0);
+
+    try {
+      const parsed = JSON.parse(rawData);
+      switch (eventName) {
+        case 'step_progress':
+          handlers.onStepProgress?.(parsed as AfterSalesStepProgressEvent, offsetMs);
+          break;
+        case 'token_delta':
+          handlers.onTokenDelta?.(parsed as AfterSalesTokenDeltaEvent, offsetMs);
+          break;
+        case 'stream_end':
+          handlers.onStreamEnd?.(parsed as AfterSalesStreamEndEvent, offsetMs);
+          break;
+        case 'error':
+          handlers.onError?.(parsed as AfterSalesErrorEvent, offsetMs);
           break;
         default:
           break;

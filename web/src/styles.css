@@ -1791,3 +1791,114 @@ select {
     padding: 10px 14px;
   }
 }
+
+
+/* ==================== LangGraph After-Sales Diagnostics ==================== */
+
+.lg-progress-box {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  overflow: hidden;
+  box-shadow: var(--inner-specular);
+}
+
+.lg-progress-header {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 9px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.lg-progress-body {
+  padding: 8px 13px 11px 13px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lg-node-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.refund-plan-card {
+  width: 100%;
+  border-radius: 13px;
+  border: 1px solid var(--emerald-border);
+  background: linear-gradient(135deg, var(--emerald-bg) 0%, rgba(14, 165, 233, 0.08) 100%);
+  padding: 13px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-xs), var(--inner-specular);
+}
+
+.refund-amount-num {
+  font-family: var(--font-mono);
+  font-size: 21px;
+  font-weight: 760;
+  color: var(--emerald-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Right Inspector DAG Topology */
+.dag-node-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dag-node-item {
+  position: relative;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: all 0.2s ease;
+}
+
+.dag-node-item.running {
+  border-color: var(--brand-500);
+  background: var(--brand-50);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
+}
+
+.dag-node-item.completed {
+  border-color: var(--emerald-border);
+  background: var(--emerald-bg);
+}
+
+.timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.timeline-row {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  font-size: 11.8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}

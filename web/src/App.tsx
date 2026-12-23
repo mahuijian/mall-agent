@@ -8,13 +8,15 @@ import {
   Sparkles,
   Sun,
   UserCheck,
+  Workflow,
 } from 'lucide-react';
 import { checkHealth } from './api/client';
+import { AfterSalesWorkspace } from './components/AfterSalesWorkspace';
 import { IngestWorkspace } from './components/IngestWorkspace';
 import { OrderChatWorkspace } from './components/OrderChatWorkspace';
 import { RagWorkspace } from './components/RagWorkspace';
 
-type ActiveTab = 'chat' | 'rag' | 'ingest';
+type ActiveTab = 'chat' | 'after-sales' | 'rag' | 'ingest';
 type ThemeMode = 'dark' | 'light';
 
 const USER_ID_STORAGE_KEY = 'mall_agent_user_id';
@@ -103,6 +105,15 @@ export const App: React.FC = () => {
           >
             <Bot size={15} />
             <span>订单客服 Agent</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-tab ${activeTab === 'after-sales' ? 'active' : ''}`}
+            onClick={() => setActiveTab('after-sales')}
+          >
+            <Workflow size={15} />
+            <span>售后诊断工单</span>
           </button>
 
           <button
@@ -206,6 +217,7 @@ export const App: React.FC = () => {
       </header>
 
       {activeTab === 'chat' && <OrderChatWorkspace userId={userId} />}
+      {activeTab === 'after-sales' && <AfterSalesWorkspace />}
       {activeTab === 'rag' && (
         <RagWorkspace onNavigateIngest={() => setActiveTab('ingest')} />
       )}

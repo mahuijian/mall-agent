@@ -232,3 +232,90 @@ export interface RagTurnMessage {
   durationMs?: number;
   error?: string;
 }
+
+/* ==================== /api/v1/after-sales (LangGraph 多模式流式 SSE) ==================== */
+
+export interface AfterSalesStreamRequest {
+  thread_id: string;
+  message: string;
+}
+
+export interface AfterSalesRefundPlan {
+  rule_code: string;
+  eligible: boolean;
+  refund_amount: number;
+  [key: string]: unknown;
+}
+
+export interface AfterSalesIntraNodeProgressEvent {
+  type: 'intra_node_progress';
+  thread_id: string;
+  stage?: string;
+  status?: string;
+  detail?: string;
+  [key: string]: unknown;
+}
+
+export interface AfterSalesNodeCompletedEvent {
+  type: 'node_completed';
+  node: string;
+  title: string;
+  refund_plan?: AfterSalesRefundPlan;
+  [key: string]: unknown;
+}
+
+export type AfterSalesStepProgressEvent =
+  | AfterSalesIntraNodeProgressEvent
+  | AfterSalesNodeCompletedEvent;
+
+export interface AfterSalesTokenDeltaEvent {
+  node: string;
+  delta: string;
+}
+
+export interface AfterSalesStreamEndEvent {
+  thread_id: string;
+  checkpoint_id: string | null;
+}
+
+export interface AfterSalesErrorEvent {
+  code?: string;
+  message: string;
+}
+
+export interface AfterSalesTimelineEntry {
+  id: string;
+  offsetMs: number;
+  mode: 'custom' | 'updates' | 'messages' | 'end' | 'error';
+  title: string;
+  detail?: string;
+  node?: string;
+  stage?: string;
+}
+
+export interface AfterSalesTurnMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  streaming?: boolean;
+  currentStageDetail?: string;
+  completedNodes?: { node: string; title: string }[];
+  intraStages?: { stage: string; detail: string; status: string }[];
+  refundPlan?: AfterSalesRefundPlan;
+  checkpointId?: string | null;
+  requestId?: string | null;
+  durationMs?: number;
+  timeline?: AfterSalesTimelineEntry[];
+  error?: string;
+}
+
+export interface AfterSalesThreadRecord {
+  threadId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  latestCheckpointId?: string | null;
+  turns: AfterSalesTurnMessage[];
+}
+
