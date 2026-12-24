@@ -1,9 +1,12 @@
 import json
+import logging
 from typing import Any, Annotated
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import ToolException, tool, InjectedToolCallId
 from pydantic import Field
+
+log = logging.getLogger(__name__)
 
 # ---------------- 模拟的订单中心 / 退款账本（生产替换为 Repository） ----------------
 ORDERS: dict[str, dict[str, Any]] = {
@@ -80,6 +83,7 @@ async def create_refund(order_id: Annotated[str, Field(description="订单号")]
                         tool_call_id: Annotated[str, InjectedToolCallId],
                         config: RunnableConfig):
     """发起退款（资金操作，高危）。"""
+    logging.info("发起退款")
     if tool_call_id in REFUND_LEDGER:
         return json.dumps({"idempotent_hit": True, **REFUND_LEDGER[tool_call_id]}, ensure_ascii=False)
     order = _owner_order(order_id, config)
@@ -101,6 +105,7 @@ async def cancel_order(
     config: RunnableConfig,
 ) -> str:
     """取消订单并拦截物流（履约变更，高危）。"""
+    logging.info("取消订单")
     o = _owner_order(order_id, config)
     if o["status"] == "SIGNED":
         raise ToolException("订单已签收，不能取消，请走退款流程")
@@ -115,6 +120,7 @@ async def notify_customer(
     config: RunnableConfig,
 ) -> str:
     """给用户发送短信通知（对外触达，高危）。"""
+    logging.info("给用户发送短信通知")
     _owner_order(order_id, config)
     NOTIFY_LOG.append({"order_id": order_id, "content": content})
     return json.dumps({"success": True, "channel": "sms"},ensure_ascii=False)

@@ -74,12 +74,30 @@ const HITL_QUICK_PROMPTS = [
   },
 ];
 
+const THREAD_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const THREAD_CACHE_MAX_ITEMS = 20;
+
+function pruneThreads(list: GraphThreadRecord[]): GraphThreadRecord[] {
+  const cutoff = Date.now() - THREAD_CACHE_TTL_MS;
+  return list
+    .filter((item) => {
+      const ts = Date.parse(item.updatedAt || item.createdAt || '');
+      return Number.isFinite(ts) && ts >= cutoff;
+    })
+    .slice(0, THREAD_CACHE_MAX_ITEMS);
+}
+
 function loadThreads(): GraphThreadRecord[] {
   try {
     const raw = localStorage.getItem(THREADS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    const pruned = pruneThreads(parsed);
+    if (pruned.length !== parsed.length) {
+      localStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(pruned));
+    }
+    return pruned;
   } catch {
     return [];
   }
@@ -87,7 +105,7 @@ function loadThreads(): GraphThreadRecord[] {
 
 function saveThreads(list: GraphThreadRecord[]) {
   try {
-    localStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(list));
+    localStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(pruneThreads(list)));
   } catch {
     // ignore storage quota errors
   }
@@ -1265,28 +1283,75 @@ export const HitlApprovalWorkspace: React.FC = () => {
                   )}
 
                   {/* 人工审批挂起卡片 (interrupt) */}
-                  {turn.interrupt && (
-                    <div className={`hitl-interrupt-card ${turn.interruptResolved ? 'resolved' : ''}`}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13.5 }}>
-                          {turn.interruptResolved ? (
-                            <CheckCircle2 size={17} color="var(--emerald-text)" />
+                  {turn.interrupt && (() => {
+                    const isRejected =
+                      !!turn.interruptResolved &&
+                      !!turn.resolvedSummary?.includes('驳回 (reject');
+                    const stateKind = !turn.interruptResolved
+                      ? 'pending'
+                      : isRejected
+                      ? 'rejected'
+                      : 'approved';
+                    return (
+                    <div
+                      className={`hitl-interrupt-card ${
+                        turn.interruptResolved ? 'resolved' : ''
+                      } ${isRejected ? 'rejected' : ''}`}
+                    >
+                      <div className={`hitl-card-banner ${stateKind}`}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {stateKind === 'pending' ? (
+                            <ShieldAlert size={20} />
+                          ) : stateKind === 'rejected' ? (
+                            <XCircle size={20} />
                           ) : (
-                            <ShieldAlert size={17} color="var(--amber-text)" />
+                            <CheckCircle2 size={20} />
                           )}
-                          <span>
-                            {turn.interruptResolved ? '高危操作已完成人工审批' : '高危操作已挂起，等待人工审批'}
-                          </span>
+                          <div>
+                            <div style={{ fontWeight: 750, fontSize: 14.5, display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span>
+                                {stateKind === 'pending'
+                                  ? '高危操作已挂起 · 等待人工审批'
+                                  : stateKind === 'rejected'
+                                  ? '高危操作已被人工驳回'
+                                  : '高危操作已人工审批放行'}
+                              </span>
+                              <span className="hitl-banner-pill mono">
+                                {stateKind === 'pending'
+                                  ? 'PENDING'
+                                  : stateKind === 'rejected'
+                                  ? 'REJECTED'
+                                  : 'APPROVED'}
+                              </span>
+                            </div>
+                          </div>
                         </div>
-                        <span className="badge mono" style={{ fontSize: 10.5 }}>
-                          interrupt_id: {turn.interrupt.interrupt_id.slice(0, 14)}…
+                        <span className="hitl-banner-pill mono" style={{ fontSize: 10.5 }}>
+                          ID: {turn.interrupt.interrupt_id.slice(0, 12)}…
                         </span>
                       </div>
 
+                      <div className="hitl-card-body">
                       {turn.interruptResolved ? (
-                        <div style={{ fontSize: 12.5, color: 'var(--emerald-text)', fontWeight: 600 }}>
-                          {turn.resolvedSummary}
-                        </div>
+                        <>
+                          <div className={`hitl-resolved-bar ${isRejected ? 'rejected' : ''}`}>
+                            <span
+                              style={{
+                                fontWeight: 700,
+                                color: isRejected ? 'var(--rose-text)' : 'var(--emerald-text)',
+                              }}
+                            >
+                              {turn.resolvedSummary}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            {turn.interrupt.payload.actions?.map((act) => (
+                              <span key={act.tool_call_id} className="badge mono" style={{ fontSize: 11.5 }}>
+                                {act.tool_name}({JSON.stringify(act.args)})
+                              </span>
+                            ))}
+                          </div>
+                        </>
                       ) : (
                         <>
                           {turn.interrupt.payload.actions?.map((act) => {
@@ -1419,8 +1484,10 @@ export const HitlApprovalWorkspace: React.FC = () => {
                           </div>
                         </>
                       )}
+                      </div>
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {turn.role === 'assistant' && !turn.streaming && (turn.doneStatus || turn.durationMs) && (
                     <div className="msg-telemetry-bar">

@@ -1,87 +1,21 @@
-import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessageChunk, HumanMessage, ToolMessage
 from langgraph.types import Command
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
 from mall_agent.agent.langgraph_tool import TOOLS_BY_NAME
+from mall_agent.repositories.approval_repository import ApprovalStore
+from mall_agent.schemas.graph import Decision, EditDecision, ResumeRunRequest, StreamRunRequest
 
 logger = logging.getLogger(__name__)
-
-
-# ======================= 请求体 =======================
-class StreamRunRequest(BaseModel):
-    thread_id: str | None = Field(default=None, description="不传则新建会话")
-    message: str = Field(min_length=1, max_length=2000)
-
-
-class ApproveDecision(BaseModel):
-    type: Literal["approve"]
-    tool_call_id: str
-
-
-class EditDecision(BaseModel):
-    type: Literal["edit"]
-    tool_call_id: str
-    args: dict[str, Any]
-
-
-class RejectDecision(BaseModel):
-    type: Literal["reject"]
-    tool_call_id: str
-    feedback: str = Field(min_length=2, max_length=500)
-
-
-Decision = Annotated[ApproveDecision | EditDecision | RejectDecision, Field(discriminator="type")]
-
-
-class ResumeRunRequest(BaseModel):
-    thread_id: str
-    interrupt_id: str = Field(description="审批单号，防止对过期/已处理的审批重复提交")
-    decisions: list[Decision] = Field(min_length=1)
-
-
-# ======================= 审批单存储（教学版：内存 CAS） =======================
-class ApprovalStore:
-    """生产环境换成 t_hitl_approval 表：UPDATE ... WHERE interrupt_id=? AND status='PENDING'"""
-
-    def __init__(self) -> None:
-        self._rows: dict[str, dict[str, Any]] = {}
-        self._lock = asyncio.Lock()
-
-    async def create_pending(self, thread_id: str, interrupt_id: str, user_id: str, payload: dict) -> None:
-        async with self._lock:
-            self._rows.setdefault(interrupt_id, {
-                "thread_id": thread_id, "interrupt_id": interrupt_id, "user_id": user_id,
-                "payload": payload, "status": "PENDING", "created_at": datetime.now(UTC).isoformat(),
-            })
-
-    async def try_claim(self, interrupt_id: str, reviewer_id: str, decisions: list[dict]) -> bool:
-        """CAS：PENDING -> PROCESSING，只有一个审批人能抢到"""
-        async with self._lock:
-            row = self._rows.get(interrupt_id)
-            if row is None or row["status"] != "PENDING":
-                return False
-            row.update(status="PROCESSING", reviewer_id=reviewer_id, decisions=decisions,
-                       decided_at=datetime.now(UTC).isoformat())
-            return True
-
-    async def finish(self, interrupt_id: str, ok: bool) -> None:
-        async with self._lock:
-            if row := self._rows.get(interrupt_id):
-                row["status"] = "DONE" if ok else "PENDING"  # 失败退回 PENDING，允许重试
-
-    async def list_pending(self) -> list[dict]:
-        return [r for r in self._rows.values() if r["status"] == "PENDING"]
 
 
 # ======================= 身份（教学版：从 Header 取） =======================
@@ -169,6 +103,7 @@ async def stream_run(
             raise HTTPException(409, "该会话有待审批的高危操作，审批完成前不能继续对话")
 
     graph_input = {"messages": [HumanMessage(req.message)], "user_id": user_id}
+
     return StreamingResponse(
         run_graph_events(graph, graph_input, config, _store(request)),
         media_type="text/event-stream", headers=SSE_HEADERS,
@@ -226,7 +161,8 @@ async def resume_run(
 
 @router.get("/{thread_id}", summary="查询会话状态与待审批详情")
 async def get_run(thread_id: str, request: Request) -> dict:
-    snap = await request.app.state.graph["day_3_approvals_graph"].aget_state({"configurable": {"thread_id": thread_id}})
+    graph = request.app.state.graph["day_3_approvals_graph"]
+    snap = await graph.aget_state({"configurable": {"thread_id": thread_id}})
     if not snap.values:
         raise HTTPException(404, "会话不存在")
     return {

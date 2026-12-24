@@ -18,7 +18,6 @@ from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
 
 from mall_agent.api.deps import get_token_counter
-from mall_agent.api.v1.graph import ApprovalStore
 from mall_agent.api.v1.router import api_router
 from mall_agent.core.config import get_settings
 from mall_agent.core.exception_handlers import register_exception_handlers
@@ -33,6 +32,7 @@ from mall_agent.rag.ingest import MODEL_NAME
 from mall_agent.rag.query_rewriter import QueryRewriter
 from mall_agent.rag.rag_generator import RagGenerator
 from mall_agent.rag.reranker import LocalCrossEncoderReranker, NoopReranker
+from mall_agent.repositories.approval_repository import ApprovalStore
 from mall_agent.services.chat_service import static_prefix_tokens
 
 logger = logging.getLogger(__name__)
@@ -92,6 +92,7 @@ def create_app() -> FastAPI:
                     "day_3_approvals_graph": build_approval_graph(checkpointer, approval_llm),
                 }
                 app.state.approval_store = ApprovalStore()
+                await app.state.approval_store.ensure_table()
                 yield
         finally:
             await openai_client.close()

@@ -96,12 +96,30 @@ function makeDefaultTicketId(): string {
   return `ticket_${num}`;
 }
 
+const THREAD_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const THREAD_CACHE_MAX_ITEMS = 20;
+
+function pruneThreads(list: AfterSalesThreadRecord[]): AfterSalesThreadRecord[] {
+  const cutoff = Date.now() - THREAD_CACHE_TTL_MS;
+  return list
+    .filter((item) => {
+      const ts = Date.parse(item.updatedAt || item.createdAt || '');
+      return Number.isFinite(ts) && ts >= cutoff;
+    })
+    .slice(0, THREAD_CACHE_MAX_ITEMS);
+}
+
 function loadThreads(): AfterSalesThreadRecord[] {
   try {
     const raw = localStorage.getItem(THREADS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    const pruned = pruneThreads(parsed);
+    if (pruned.length !== parsed.length) {
+      localStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(pruned));
+    }
+    return pruned;
   } catch {
     return [];
   }
@@ -109,7 +127,7 @@ function loadThreads(): AfterSalesThreadRecord[] {
 
 function saveThreads(list: AfterSalesThreadRecord[]) {
   try {
-    localStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(list));
+    localStorage.setItem(THREADS_STORAGE_KEY, JSON.stringify(pruneThreads(list)));
   } catch {
     // ignore quota error
   }

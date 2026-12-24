@@ -1970,18 +1970,84 @@ select {
 .hitl-interrupt-card {
   width: 100%;
   border-radius: 14px;
-  border: 1px solid var(--amber-border);
-  background: linear-gradient(180deg, var(--amber-bg) 0%, var(--bg-elevated) 100%);
-  padding: 15px 17px;
+  border: 2px solid #f59e0b;
+  background: var(--bg-panel-solid);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  box-shadow: var(--shadow-sm), var(--inner-specular);
+  box-shadow: 0 10px 28px -6px rgba(245, 158, 11, 0.32), var(--inner-specular);
 }
 
 .hitl-interrupt-card.resolved {
-  border-color: var(--emerald-border);
-  background: linear-gradient(180deg, var(--emerald-bg) 0%, var(--bg-elevated) 100%);
+  border-color: #10b981;
+  box-shadow: 0 10px 28px -6px rgba(16, 185, 129, 0.3), var(--inner-specular);
+}
+
+.hitl-interrupt-card.resolved.rejected {
+  border-color: #f43f5e;
+  box-shadow: 0 10px 28px -6px rgba(244, 63, 94, 0.3), var(--inner-specular);
+}
+
+.hitl-card-banner {
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #ffffff;
+}
+
+.hitl-card-banner.pending {
+  background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+}
+
+.hitl-card-banner.approved {
+  background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+}
+
+.hitl-card-banner.rejected {
+  background: linear-gradient(135deg, #e11d48 0%, #f43f5e 100%);
+}
+
+.hitl-card-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  background: var(--bg-elevated);
+}
+
+.hitl-banner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.hitl-resolved-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--emerald-bg);
+  border: 1px solid var(--emerald-border);
+  font-size: 13px;
+}
+
+.hitl-resolved-bar.rejected {
+  background: var(--rose-bg);
+  border-color: var(--rose-border);
 }
 
 .hitl-action-item {

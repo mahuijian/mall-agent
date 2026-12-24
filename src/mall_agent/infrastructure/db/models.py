@@ -1,9 +1,21 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import (BigInteger, Boolean, CheckConstraint, ForeignKey, Index,
-                        Integer, Numeric, String, Text, text)
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -78,3 +90,36 @@ class Order(TimestampMixin, Base):
     total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)  # 金额禁止用 float
     logistics_company: Mapped[str | None] = mapped_column(String(32))
     tracking_no: Mapped[str | None] = mapped_column(String(64))
+
+
+class HitlApproval(TimestampMixin, Base):
+    """人工审批单表：用于 LangGraph HITL 中断挂起与 CAS 抢占恢复。"""
+    __tablename__ = "t_hitl_approval"
+    __table_args__ = (
+        Index("ix_t_hitl_approval_status_created", "status", "created_at"),
+        Index("ix_t_hitl_approval_thread_id", "thread_id"),
+        CheckConstraint("status IN ('PENDING','PROCESSING','DONE')", name="status_valid"),
+    )
+
+    interrupt_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="PENDING",
+                                        server_default="PENDING")
+    reviewer_id: Mapped[str | None] = mapped_column(String(64))
+    decisions: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False),
+        default=lambda: datetime.now().replace(microsecond=0),
+        server_default=text("CURRENT_TIMESTAMP(0)"),
+        nullable=False,
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=False))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=False),
+        default=lambda: datetime.now().replace(microsecond=0),
+        onupdate=lambda: datetime.now().replace(microsecond=0),
+        server_default=text("CURRENT_TIMESTAMP(0)"),
+        nullable=False,
+    )
