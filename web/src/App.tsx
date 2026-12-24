@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   BookOpenText,
   Bot,
+  ClipboardCheck,
   DatabaseZap,
   ExternalLink,
   MoonStar,
@@ -12,11 +13,12 @@ import {
 } from 'lucide-react';
 import { checkHealth } from './api/client';
 import { AfterSalesWorkspace } from './components/AfterSalesWorkspace';
+import { HitlApprovalWorkspace } from './components/HitlApprovalWorkspace';
 import { IngestWorkspace } from './components/IngestWorkspace';
 import { OrderChatWorkspace } from './components/OrderChatWorkspace';
 import { RagWorkspace } from './components/RagWorkspace';
 
-type ActiveTab = 'chat' | 'after-sales' | 'rag' | 'ingest';
+type ActiveTab = 'chat' | 'after-sales' | 'hitl' | 'rag' | 'ingest';
 type ThemeMode = 'dark' | 'light';
 
 const USER_ID_STORAGE_KEY = 'mall_agent_user_id';
@@ -114,6 +116,15 @@ export const App: React.FC = () => {
           >
             <Workflow size={15} />
             <span>售后诊断工单</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-tab ${activeTab === 'hitl' ? 'active' : ''}`}
+            onClick={() => setActiveTab('hitl')}
+          >
+            <ClipboardCheck size={15} />
+            <span>人机协同审批</span>
           </button>
 
           <button
@@ -218,6 +229,7 @@ export const App: React.FC = () => {
 
       {activeTab === 'chat' && <OrderChatWorkspace userId={userId} />}
       {activeTab === 'after-sales' && <AfterSalesWorkspace />}
+      {activeTab === 'hitl' && <HitlApprovalWorkspace />}
       {activeTab === 'rag' && (
         <RagWorkspace onNavigateIngest={() => setActiveTab('ingest')} />
       )}

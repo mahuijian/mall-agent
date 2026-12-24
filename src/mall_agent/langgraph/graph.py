@@ -41,6 +41,7 @@ def build_graph(checkpointer, llm: ChatOpenAI):
     llm_with_tools = llm.bind_tools(ALL_TOOLS)
 
     async def agent_node(state: MallAgentState, config: RunnableConfig):
+        logger.info("agent_node开始")
         ai = await llm_with_tools.ainvoke([SystemMessage(SYSTEM_PROMPT), *state["messages"]], config)
         return {"messages": [ai]}
 
@@ -49,7 +50,7 @@ def build_graph(checkpointer, llm: ChatOpenAI):
         if not isinstance(last, AIMessage) or not last.tool_calls:
             logger.info("最后的消息非AImessage或者AI工具为空")
             return END
-        if state["refuse_count"] > MAX_REJECTS:
+        if state.get("reject_count", 0) > MAX_REJECTS:
             logger.info("审批超过最大次数")
             return "handoff"
         if not any(is_high_risk(tc["name"]) for tc in last.tool_calls):
@@ -88,7 +89,7 @@ def build_graph(checkpointer, llm: ChatOpenAI):
             d = decisions.get(tc["id"]) or {"type": "reject", "feedback": "缺少审批决策，按驳回处理"}
             if d["type"] == "approve":
                 new_calls.append(tc)
-            if d["type"] == "edit":
+            elif d["type"] == "edit":
                 new_calls.append({**tc, "args": d["args"]})  # 用人工修改后的参数替换
             else:
                 # 拒绝
@@ -161,17 +162,3 @@ def build_graph(checkpointer, llm: ChatOpenAI):
     g.add_edge("handoff", END)
     # human_review 通过 Command(goto) 跳转，返回类型注解 Command[Literal[...]] 让框架知道可能的去向
     return g.compile(checkpointer=checkpointer)
-
-
-# def create_ecommerce_graph(checkpointer):
-#     g = StateGraph(MallAgentState)
-#     g.add_node("agent", agent_node)
-#     g.add_node("human_review", human_review_node)
-#     g.add_node("tools", tools_node)
-#     g.add_node("handoff", handoff_node)
-#     g.add_edge(START, "agent")
-#     g.add_conditional_edges("agent", route_after_agent, ["tools", "human_review", "handoff", END])
-#     g.add_edge("tools", "agent")
-#     g.add_edge("handoff", END)
-#     # human_review 通过 Command(goto) 跳转，返回类型注解 Command[Literal[...]] 让框架知道可能的去向
-#     return g.compile(checkpointer=checkpointer)

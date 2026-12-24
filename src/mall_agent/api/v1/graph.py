@@ -1,4 +1,3 @@
-"""FastAPI：/runs/stream + /runs/resume 状态闭环。"""
 import asyncio
 import json
 import logging

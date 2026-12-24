@@ -10,6 +10,13 @@ import {
   CreateSessionData,
   CreateSessionRequest,
   DeleteSessionData,
+  GraphDoneEvent,
+  GraphInterruptEvent,
+  GraphPendingApprovalRow,
+  GraphResumeRunRequest,
+  GraphRunStatusData,
+  GraphStreamRunRequest,
+  GraphToolResultEvent,
   HealthzResponse,
   HybridIngestData,
   HybridIngestRequest,
@@ -41,18 +48,22 @@ async function parseErrorFromResponse(res: Response, fallbackReqId: string): Pro
   let detail: string | null = null;
 
   try {
-    const json = (await res.json()) as Partial<ApiResponse<unknown>>;
+    const json = (await res.json()) as Partial<ApiResponse<unknown>> & { detail?: unknown };
     if (typeof json.code === 'number') {
       code = json.code;
     }
     if (typeof json.message === 'string' && json.message.trim()) {
       message = json.message;
+    } else if (typeof json.detail === 'string' && json.detail.trim()) {
+      message = json.detail;
     }
     if (json.request_id) {
       requestId = json.request_id;
     }
     if (typeof json.detail === 'string') {
       detail = json.detail;
+    } else if (Array.isArray(json.detail)) {
+      detail = JSON.stringify(json.detail);
     }
   } catch {
     try {
@@ -506,4 +517,238 @@ export async function streamAfterSalesChat(
   } finally {
     reader.releaseLock();
   }
+}
+
+/* ==================== 人机协同审批闭环 (/api/v1/graph/runs) ==================== */
+
+export interface GraphRunStreamHandlers {
+  onOpen?: (meta: { requestId: string | null }) => void;
+  onRunStarted?: (ev: { thread_id: string }, offsetMs: number) => void;
+  onToken?: (ev: { text: string }, offsetMs: number) => void;
+  onProgress?: (ev: Record<string, unknown>, offsetMs: number) => void;
+  onToolResult?: (ev: GraphToolResultEvent, offsetMs: number) => void;
+  onInterrupt?: (ev: GraphInterruptEvent, offsetMs: number) => void;
+  onDone?: (ev: GraphDoneEvent, durationMs: number) => void;
+  onError?: (ev: { thread_id?: string; message: string }, offsetMs: number) => void;
+}
+
+async function consumeGraphRunStream(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  handlers: GraphRunStreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  const clientReqId = makeRequestId();
+  const t0 = performance.now();
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        'X-Request-Id': clientReqId,
+        ...headers,
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (signal?.aborted) return;
+    throw new ApiClientError({
+      message: '无法连接 Graph 审批流接口，请确认后端服务已启动',
+      code: 0,
+      httpStatus: 0,
+      requestId: clientReqId,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  if (!res.ok) {
+    throw await parseErrorFromResponse(res, clientReqId);
+  }
+
+  const requestId = res.headers.get('X-Request-Id') || clientReqId;
+  handlers.onOpen?.({ requestId });
+
+  if (!res.body) {
+    throw new ApiClientError({
+      message: '浏览器不支持 ReadableStream 流式读取',
+      code: -1,
+      httpStatus: 500,
+      requestId,
+    });
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  const dispatchFrame = (rawFrame: string) => {
+    const lines = rawFrame.split(/\r?\n/);
+    let eventName = 'message';
+    const dataLines: string[] = [];
+
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+
+    if (dataLines.length === 0) return;
+    const rawData = dataLines.join('\n');
+    const offsetMs = Math.round(performance.now() - t0);
+
+    try {
+      const parsed = JSON.parse(rawData);
+      switch (eventName) {
+        case 'run_started':
+          handlers.onRunStarted?.(parsed as { thread_id: string }, offsetMs);
+          break;
+        case 'token':
+          handlers.onToken?.(parsed as { text: string }, offsetMs);
+          break;
+        case 'progress':
+          handlers.onProgress?.(parsed as Record<string, unknown>, offsetMs);
+          break;
+        case 'tool_result':
+          handlers.onToolResult?.(parsed as GraphToolResultEvent, offsetMs);
+          break;
+        case 'interrupt':
+          handlers.onInterrupt?.(parsed as GraphInterruptEvent, offsetMs);
+          break;
+        case 'done':
+          handlers.onDone?.(parsed as GraphDoneEvent, offsetMs);
+          break;
+        case 'error':
+          handlers.onError?.(parsed as { thread_id?: string; message: string }, offsetMs);
+          break;
+        default:
+          break;
+      }
+    } catch {
+      // ignore malformed JSON frame
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let sepMatch = buffer.match(/\r?\n\r?\n/);
+      while (sepMatch && sepMatch.index !== undefined) {
+        const frame = buffer.slice(0, sepMatch.index);
+        buffer = buffer.slice(sepMatch.index + sepMatch[0].length);
+        if (frame.trim()) {
+          dispatchFrame(frame);
+        }
+        sepMatch = buffer.match(/\r?\n\r?\n/);
+      }
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      dispatchFrame(buffer);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function streamGraphRun(
+  userId: string,
+  body: GraphStreamRunRequest,
+  handlers: GraphRunStreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  return consumeGraphRunStream(
+    '/api/v1/graph/runs/stream',
+    { 'X-User-Id': userId },
+    body,
+    handlers,
+    signal,
+  );
+}
+
+export async function resumeGraphRun(
+  reviewerId: string,
+  body: GraphResumeRunRequest,
+  handlers: GraphRunStreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  return consumeGraphRunStream(
+    '/api/v1/graph/runs/resume',
+    { 'X-Reviewer-Id': reviewerId },
+    body,
+    handlers,
+    signal,
+  );
+}
+
+export async function getGraphRunStatus(
+  threadId: string,
+): Promise<ApiCallResult<GraphRunStatusData>> {
+  const clientReqId = makeRequestId();
+  const t0 = performance.now();
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1/graph/runs/${encodeURIComponent(threadId)}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json', 'X-Request-Id': clientReqId },
+    });
+  } catch (err) {
+    throw new ApiClientError({
+      message: '无法连接 Graph 会话查询接口',
+      code: 0,
+      httpStatus: 0,
+      requestId: clientReqId,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+  const durationMs = Math.round(performance.now() - t0);
+  if (!res.ok) {
+    throw await parseErrorFromResponse(res, clientReqId);
+  }
+  const data = (await res.json()) as GraphRunStatusData;
+  return {
+    data,
+    requestId: res.headers.get('X-Request-Id') || clientReqId,
+    durationMs,
+  };
+}
+
+export async function listPendingApprovals(): Promise<ApiCallResult<GraphPendingApprovalRow[]>> {
+  const clientReqId = makeRequestId();
+  const t0 = performance.now();
+  let res: Response;
+  try {
+    res = await fetch('/api/v1/graph/runs/approvals/pending', {
+      method: 'GET',
+      headers: { Accept: 'application/json', 'X-Request-Id': clientReqId },
+    });
+  } catch (err) {
+    throw new ApiClientError({
+      message: '无法连接待办审批列表接口',
+      code: 0,
+      httpStatus: 0,
+      requestId: clientReqId,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+  const durationMs = Math.round(performance.now() - t0);
+  if (!res.ok) {
+    throw await parseErrorFromResponse(res, clientReqId);
+  }
+  const data = (await res.json()) as GraphPendingApprovalRow[];
+  return {
+    data,
+    requestId: res.headers.get('X-Request-Id') || clientReqId,
+    durationMs,
+  };
 }

@@ -319,3 +319,114 @@ export interface AfterSalesThreadRecord {
   turns: AfterSalesTurnMessage[];
 }
 
+/* ==================== /api/v1/graph/runs (LangGraph HITL 人工审批闭环) ==================== */
+
+export interface GraphStreamRunRequest {
+  thread_id?: string | null;
+  message: string;
+}
+
+export interface GraphApprovalAction {
+  tool_call_id: string;
+  tool_name: string;
+  args: Record<string, unknown>;
+  risk?: {
+    level?: string;
+    category?: string;
+    [key: string]: unknown;
+  };
+  allowed_decisions: Array<'approve' | 'edit' | 'reject'>;
+}
+
+export interface GraphInterruptPayload {
+  kind?: string;
+  agent_message?: string;
+  actions: GraphApprovalAction[];
+  [key: string]: unknown;
+}
+
+export interface GraphPendingInterruptItem {
+  interrupt_id: string;
+  payload: GraphInterruptPayload;
+}
+
+export interface GraphRunStatusData {
+  thread_id: string;
+  status: 'interrupted' | 'running' | 'idle' | string;
+  pending: GraphPendingInterruptItem[];
+  last_message: string | null;
+}
+
+export interface GraphPendingApprovalRow {
+  thread_id: string;
+  interrupt_id: string;
+  user_id: string;
+  payload: GraphInterruptPayload;
+  status: string;
+  created_at: string;
+}
+
+export type GraphDecision =
+  | { type: 'approve'; tool_call_id: string }
+  | { type: 'edit'; tool_call_id: string; args: Record<string, unknown> }
+  | { type: 'reject'; tool_call_id: string; feedback: string };
+
+export interface GraphResumeRunRequest {
+  thread_id: string;
+  interrupt_id: string;
+  decisions: GraphDecision[];
+}
+
+export interface GraphToolResultEvent {
+  tool: string;
+  tool_call_id: string;
+  status: string;
+  content: string;
+}
+
+export interface GraphInterruptEvent {
+  thread_id: string;
+  interrupt_id: string;
+  payload: GraphInterruptPayload;
+}
+
+export interface GraphDoneEvent {
+  thread_id: string;
+  status: 'interrupted' | 'completed' | string;
+}
+
+export interface GraphEventLogEntry {
+  id: string;
+  offsetMs: number;
+  event: 'run_started' | 'token' | 'progress' | 'tool_result' | 'interrupt' | 'done' | 'error';
+  summary: string;
+}
+
+export interface GraphTurnMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system_resume';
+  content: string;
+  timestamp: string;
+  streaming?: boolean;
+  toolResults?: GraphToolResultEvent[];
+  interrupt?: GraphInterruptEvent;
+  interruptResolved?: boolean;
+  resolvedSummary?: string;
+  doneStatus?: string;
+  durationMs?: number;
+  requestId?: string | null;
+  error?: string;
+}
+
+export interface GraphThreadRecord {
+  threadId: string;
+  userId: string;
+  title: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  turns: GraphTurnMessage[];
+  eventLogs: GraphEventLogEntry[];
+}
+
+
