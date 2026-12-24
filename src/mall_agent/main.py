@@ -11,12 +11,14 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from openai import AsyncOpenAI
 from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
 
 from mall_agent.api.deps import get_token_counter
+from mall_agent.api.v1.graph import ApprovalStore
 from mall_agent.api.v1.router import api_router
 from mall_agent.core.config import get_settings
 from mall_agent.core.exception_handlers import register_exception_handlers
@@ -25,6 +27,7 @@ from mall_agent.core.middleware import install_request_id_middleware
 from mall_agent.infrastructure.db.session import engine
 from mall_agent.infrastructure.llm.client import LLMClient
 from mall_agent.langgraph.day2_fastapi_sse_server import create_ecommerce_graph
+from mall_agent.langgraph.graph import build_graph as build_approval_graph
 from mall_agent.rag.hybrid_search import USE_LOCAL_RERANKER, HybridRetriever
 from mall_agent.rag.ingest import MODEL_NAME
 from mall_agent.rag.query_rewriter import QueryRewriter
@@ -64,6 +67,13 @@ def create_app() -> FastAPI:
             timeout=settings.llm.timeout_seconds,
             max_retries=settings.llm.max_retries,
         )
+        approval_llm = ChatOpenAI(
+            api_key=settings.llm.api_key.get_secret_value(),
+            base_url=settings.llm.base_url or None,
+            model=settings.llm.chat_model,
+            temperature=settings.llm.chat_temperature,
+            streaming=True,
+        )
         app.state.rag_generator = RagGenerator(
             retriever=retriever,
             openai_client=openai_client,
@@ -77,7 +87,11 @@ def create_app() -> FastAPI:
             # 保持 AsyncPostgresSaver 在整个应用运行期间存活，避免退出 async with 后连接提前关闭
             async with AsyncPostgresSaver.from_conn_string(pg_dsn) as checkpointer:
                 await checkpointer.setup()
-                app.state.graph = create_ecommerce_graph(checkpointer)
+                app.state.graph = {
+                    "day_2_sse_graph": create_ecommerce_graph(checkpointer),
+                    "day_3_approvals_graph": build_approval_graph(checkpointer, approval_llm),
+                }
+                app.state.approval_store = ApprovalStore()
                 yield
         finally:
             await openai_client.close()

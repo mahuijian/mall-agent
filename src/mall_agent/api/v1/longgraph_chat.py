@@ -14,9 +14,10 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/after-sales", tags=["多模式流式 SSE 接口"])
 
-@router.post("/chat/stream")
+
+@router.post("/chat/stream", summary="Checkpoint 状态持久化、时间旅行与多维流式输出")
 async def stream_after_sales_chat(req: ChatStreamRequest, request: Request):
-    graph = request.app.state.graph
+    graph = request.app.state.graph["day_2_sse_graph"]
     config = {"configurable": {"thread_id": req.thread_id}}
     inputs = {"messages": [HumanMessage(content=req.message)]}
 
