@@ -123,3 +123,33 @@ class HitlApproval(TimestampMixin, Base):
         server_default=text("CURRENT_TIMESTAMP(0)"),
         nullable=False,
     )
+
+
+class McpServer(TimestampMixin, Base):
+    """MCP 服务注册表：集中管理外部 MCP Server 连接配置与健康状态。"""
+    __tablename__ = "t_mcp_server"
+    __table_args__ = (
+        Index("ix_t_mcp_server_enabled_name", "enabled", "name"),
+        CheckConstraint("transport IN ('streamable_http', 'sse', 'stdio')", name="transport_valid"),
+        CheckConstraint("last_health_status IN ('UNKNOWN', 'HEALTHY', 'UNHEALTHY')", name="health_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    display_name: Mapped[str | None] = mapped_column(String(128))
+    transport: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="streamable_http", server_default="streamable_http"
+    )
+    url: Mapped[str | None] = mapped_column(String(512))
+    command: Mapped[str | None] = mapped_column(String(256))
+    args: Mapped[list[str] | None] = mapped_column(JSONB)
+    headers: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    env: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=15, server_default="15")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
+    description: Mapped[str | None] = mapped_column(String(512))
+    last_health_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="UNKNOWN", server_default="UNKNOWN"
+    )
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)

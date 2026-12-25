@@ -6,6 +6,7 @@ import {
   DatabaseZap,
   ExternalLink,
   MoonStar,
+  PlugZap,
   Sparkles,
   Sun,
   UserCheck,
@@ -15,10 +16,11 @@ import { checkHealth } from './api/client';
 import { AfterSalesWorkspace } from './components/AfterSalesWorkspace';
 import { HitlApprovalWorkspace } from './components/HitlApprovalWorkspace';
 import { IngestWorkspace } from './components/IngestWorkspace';
+import { McpWorkspace } from './components/McpWorkspace';
 import { OrderChatWorkspace } from './components/OrderChatWorkspace';
 import { RagWorkspace } from './components/RagWorkspace';
 
-type ActiveTab = 'chat' | 'after-sales' | 'hitl' | 'rag' | 'ingest';
+type ActiveTab = 'chat' | 'after-sales' | 'hitl' | 'rag' | 'ingest' | 'mcp';
 type ThemeMode = 'dark' | 'light';
 
 const USER_ID_STORAGE_KEY = 'mall_agent_user_id';
@@ -86,67 +88,21 @@ export const App: React.FC = () => {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <div className="brand-group">
-          <div className="brand-mark">
-            <Sparkles size={19} />
-          </div>
-          <div>
-            <div className="brand-title">
-              <span>商城智能体 · Mall Agent</span>
-              <span className="brand-tag">ENTERPRISE</span>
+        <div className="topbar-main">
+          <div className="brand-group">
+            <div className="brand-mark">
+              <Sparkles size={18} />
             </div>
-            <div className="brand-subtitle">订单智能客服 Agent 与混合检索 RAG 中枢控制台</div>
+            <div>
+              <div className="brand-title">
+                <span>商城智能体 · Mall Agent</span>
+                <span className="brand-tag">ENTERPRISE</span>
+              </div>
+              <div className="brand-subtitle">订单智能客服 Agent 与混合检索 RAG 中枢控制台</div>
+            </div>
           </div>
-        </div>
 
-        <nav className="nav-tabs" aria-label="功能模块切换">
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === 'chat' ? 'active' : ''}`}
-            onClick={() => setActiveTab('chat')}
-          >
-            <Bot size={15} />
-            <span>订单客服 Agent</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === 'after-sales' ? 'active' : ''}`}
-            onClick={() => setActiveTab('after-sales')}
-          >
-            <Workflow size={15} />
-            <span>售后诊断工单</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === 'hitl' ? 'active' : ''}`}
-            onClick={() => setActiveTab('hitl')}
-          >
-            <ClipboardCheck size={15} />
-            <span>人机协同审批</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === 'rag' ? 'active' : ''}`}
-            onClick={() => setActiveTab('rag')}
-          >
-            <BookOpenText size={15} />
-            <span>知识库流式问答</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === 'ingest' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ingest')}
-          >
-            <DatabaseZap size={15} />
-            <span>知识库入库管理</span>
-          </button>
-        </nav>
-
-        <div className="topbar-controls">
+          <div className="topbar-controls">
           <div
             className="user-switcher"
             title="对应 FastAPI 请求头 X-User-Id（正整数，切换后自动重新加载该用户的会话列表）"
@@ -224,6 +180,65 @@ export const App: React.FC = () => {
             <span>OpenAPI</span>
             <ExternalLink size={12} />
           </a>
+          </div>
+        </div>
+
+        <div className="topbar-nav-row">
+          <nav className="nav-tabs" aria-label="功能模块切换">
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'chat' ? 'active' : ''}`}
+              onClick={() => setActiveTab('chat')}
+            >
+              <Bot size={15} />
+              <span>订单客服 Agent</span>
+            </button>
+
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'after-sales' ? 'active' : ''}`}
+              onClick={() => setActiveTab('after-sales')}
+            >
+              <Workflow size={15} />
+              <span>售后诊断工单</span>
+            </button>
+
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'hitl' ? 'active' : ''}`}
+              onClick={() => setActiveTab('hitl')}
+            >
+              <ClipboardCheck size={15} />
+              <span>人机协同审批</span>
+            </button>
+
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'rag' ? 'active' : ''}`}
+              onClick={() => setActiveTab('rag')}
+            >
+              <BookOpenText size={15} />
+              <span>知识库流式问答</span>
+            </button>
+
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'ingest' ? 'active' : ''}`}
+              onClick={() => setActiveTab('ingest')}
+            >
+              <DatabaseZap size={15} />
+              <span>知识库入库管理</span>
+            </button>
+
+            <button
+              type="button"
+              className={`nav-tab ${activeTab === 'mcp' ? 'active' : ''}`}
+              onClick={() => setActiveTab('mcp')}
+            >
+              <PlugZap size={15} />
+              <span>MCP 管理</span>
+            </button>
+          </nav>
         </div>
       </header>
 
@@ -236,6 +251,7 @@ export const App: React.FC = () => {
       {activeTab === 'ingest' && (
         <IngestWorkspace onNavigateRag={() => setActiveTab('rag')} />
       )}
+      {activeTab === 'mcp' && <McpWorkspace />}
     </div>
   );
 };

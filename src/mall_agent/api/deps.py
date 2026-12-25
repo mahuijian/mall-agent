@@ -12,15 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from mall_agent.agent.rag_tools import KnowledgeToolService
 from mall_agent.agent.sql_tools import MetricsSqlToolService
+from mall_agent.agent.tools import ToolExecutor
 from mall_agent.core.config import get_settings
-from mall_agent.infrastructure.db.session import get_db_session, SessionFactory
+from mall_agent.infrastructure.db.session import SessionFactory, get_db_session
 from mall_agent.infrastructure.llm.client import LLMClient
 from mall_agent.memory.context_trimmer import ContextTrimmer
 from mall_agent.memory.token_counter import TokenCounter
 from mall_agent.repositories.chat_repository import ChatRepository
+from mall_agent.repositories.mcp_repository import McpRepository
 from mall_agent.repositories.order_repository import OrderRepository
 from mall_agent.services.chat_service import ChatService
-from mall_agent.agent.tools import ToolExecutor
+from mall_agent.services.mcp_service import McpService
 
 
 @lru_cache
@@ -60,3 +62,9 @@ def get_chat_service(
                          knowledge=knowledge_svc,
                          metricsSqlToolService=metrics_sql_svc,)
     return ChatService(db, repo, trimmer, llm, tools, counter)
+
+
+def get_mcp_service(
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+) -> McpService:
+    return McpService(db, McpRepository(db))

@@ -21,6 +21,12 @@ import {
   HybridIngestData,
   HybridIngestRequest,
   ListSessionsParams,
+  McpServerCreateRequest,
+  McpServerData,
+  McpServerListData,
+  McpServerListParams,
+  McpServerTestData,
+  McpServerUpdateRequest,
   RagChatRequest,
   RagCitationsEvent,
   RagDeltaEvent,
@@ -85,9 +91,9 @@ async function parseErrorFromResponse(res: Response, fallbackReqId: string): Pro
 
 async function requestEnvelope<T>(
   path: string,
-  options: RequestInit & { userId?: number } = {},
+  options: RequestInit & { userId?: number; allowNullData?: boolean } = {},
 ): Promise<ApiCallResult<T>> {
-  const { userId, headers: customHeaders, ...rest } = options;
+  const { userId, allowNullData = false, headers: customHeaders, ...rest } = options;
   const clientReqId = makeRequestId();
   const headers = new Headers(customHeaders);
 
@@ -125,7 +131,7 @@ async function requestEnvelope<T>(
   const headerReqId = res.headers.get('X-Request-Id') || clientReqId;
   const payload = (await res.json()) as ApiResponse<T>;
 
-  if (payload.code !== 0 || payload.data === null || payload.data === undefined) {
+  if (payload.code !== 0 || (!allowNullData && (payload.data === null || payload.data === undefined))) {
     throw new ApiClientError({
       message: payload.message || '业务返回异常',
       code: payload.code ?? -1,
@@ -136,7 +142,7 @@ async function requestEnvelope<T>(
   }
 
   return {
-    data: payload.data,
+    data: payload.data as T,
     requestId: payload.request_id || headerReqId,
     durationMs,
   };
@@ -751,4 +757,93 @@ export async function listPendingApprovals(): Promise<ApiCallResult<GraphPending
     requestId: res.headers.get('X-Request-Id') || clientReqId,
     durationMs,
   };
+}
+
+/* ==================== MCP 服务管理 (/api/v1/mcp/servers) ==================== */
+
+export async function createMcpServer(
+  body: McpServerCreateRequest,
+): Promise<ApiCallResult<McpServerData>> {
+  return requestEnvelope<McpServerData>('/api/v1/mcp/servers', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listMcpServers(
+  params: McpServerListParams = {},
+): Promise<ApiCallResult<McpServerListData>> {
+  const qs = new URLSearchParams();
+  if (typeof params.enabled === 'boolean') {
+    qs.set('enabled', String(params.enabled));
+  }
+  if (params.keyword && params.keyword.trim()) {
+    qs.set('keyword', params.keyword.trim());
+  }
+  if (typeof params.offset === 'number') {
+    qs.set('offset', String(params.offset));
+  }
+  if (typeof params.limit === 'number') {
+    qs.set('limit', String(params.limit));
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return requestEnvelope<McpServerListData>(`/api/v1/mcp/servers${suffix}`, {
+    method: 'GET',
+  });
+}
+
+export async function getMcpServer(
+  serverId: string,
+): Promise<ApiCallResult<McpServerData>> {
+  return requestEnvelope<McpServerData>(
+    `/api/v1/mcp/servers/${encodeURIComponent(serverId)}`,
+    { method: 'GET' },
+  );
+}
+
+export async function updateMcpServer(
+  serverId: string,
+  body: McpServerUpdateRequest,
+): Promise<ApiCallResult<McpServerData>> {
+  return requestEnvelope<McpServerData>(
+    `/api/v1/mcp/servers/${encodeURIComponent(serverId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+export async function setMcpServerStatus(
+  serverId: string,
+  enabled: boolean,
+): Promise<ApiCallResult<McpServerData>> {
+  return requestEnvelope<McpServerData>(
+    `/api/v1/mcp/servers/${encodeURIComponent(serverId)}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    },
+  );
+}
+
+export async function deleteMcpServer(
+  serverId: string,
+): Promise<ApiCallResult<null>> {
+  return requestEnvelope<null>(
+    `/api/v1/mcp/servers/${encodeURIComponent(serverId)}`,
+    {
+      method: 'DELETE',
+      allowNullData: true,
+    },
+  );
+}
+
+export async function testMcpServer(
+  serverId: string,
+): Promise<ApiCallResult<McpServerTestData>> {
+  return requestEnvelope<McpServerTestData>(
+    `/api/v1/mcp/servers/${encodeURIComponent(serverId)}/test`,
+    { method: 'POST' },
+  );
 }

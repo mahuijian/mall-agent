@@ -429,4 +429,91 @@ export interface GraphThreadRecord {
   eventLogs: GraphEventLogEntry[];
 }
 
+/* ==================== /api/v1/mcp/servers (MCP 服务管理) ==================== */
+
+export type McpTransport = 'streamable_http' | 'sse' | 'stdio';
+export type McpHealthStatus = 'UNKNOWN' | 'HEALTHY' | 'UNHEALTHY' | string;
+
+export interface McpServerCreateRequest {
+  name: string;
+  display_name?: string | null;
+  transport: McpTransport;
+  url?: string | null;
+  command?: string | null;
+  args?: string[] | null;
+  headers?: Record<string, string> | null;
+  env?: Record<string, string> | null;
+  timeout_seconds?: number;
+  enabled?: boolean;
+  description?: string | null;
+}
+
+export interface McpServerUpdateRequest {
+  display_name?: string | null;
+  transport?: McpTransport | null;
+  url?: string | null;
+  command?: string | null;
+  args?: string[] | null;
+  headers?: Record<string, string> | null;
+  env?: Record<string, string> | null;
+  timeout_seconds?: number | null;
+  enabled?: boolean | null;
+  description?: string | null;
+}
+
+export interface McpServerStatusRequest {
+  enabled: boolean;
+}
+
+export interface McpServerData {
+  id: string;
+  name: string;
+  display_name: string | null;
+  transport: McpTransport;
+  url: string | null;
+  command: string | null;
+  args: string[] | null;
+  header_keys: string[];
+  env_keys: string[];
+  timeout_seconds: number;
+  enabled: boolean;
+  description: string | null;
+  last_health_status: McpHealthStatus;
+  last_checked_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface McpServerListParams {
+  enabled?: boolean | null;
+  keyword?: string | null;
+  offset?: number;
+  limit?: number;
+}
+
+export interface McpServerListData {
+  items: McpServerData[];
+  total: number;
+  offset: number;
+  limit: number;
+}
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+}
+
+export interface McpServerTestData {
+  server_id: string;
+  name: string;
+  healthy: boolean;
+  latency_ms: number;
+  tools_count: number;
+  tools: McpToolInfo[];
+  error: string | null;
+}
+
+
 

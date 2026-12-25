@@ -25,6 +25,7 @@ dependencies = [
     "langchain-openai>=1.8.11",
     "langgraph-checkpoint-postgres>=3.3.0",
     "psycopg[binary]>=3.3.10",
+    "langchain-mcp-adapters>=0.3.2",
 ]
 
 # PEP 735 依赖组：只在开发、测试、CI 中安装，不进入生产镜像

@@ -33,6 +33,7 @@ from mall_agent.rag.query_rewriter import QueryRewriter
 from mall_agent.rag.rag_generator import RagGenerator
 from mall_agent.rag.reranker import LocalCrossEncoderReranker, NoopReranker
 from mall_agent.repositories.approval_repository import ApprovalStore
+from mall_agent.repositories.mcp_repository import ensure_mcp_table
 from mall_agent.services.chat_service import static_prefix_tokens
 
 logger = logging.getLogger(__name__)
@@ -93,6 +94,7 @@ def create_app() -> FastAPI:
                 }
                 app.state.approval_store = ApprovalStore()
                 await app.state.approval_store.ensure_table()
+                await ensure_mcp_table()
                 yield
         finally:
             await openai_client.close()
