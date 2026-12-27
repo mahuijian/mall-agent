@@ -164,8 +164,13 @@ class McpService:
     async def test_connection(self, server_id: uuid.UUID) -> McpServerTestData:
         """探测 MCP 服务连通性并拉取工具列表，同时将健康状态写回数据库。"""
         server = await self._require_server(server_id)
+        server_name = server.name
+        timeout_seconds = server.timeout_seconds
         conn_cfg = _build_connection_config(server)
-        client = MultiServerMCPClient(connections={server.name: conn_cfg})
+        # 结束查询触发的隐式事务，避免外部网络探测期间长期占用数据库事务且导致后续 begin() 冲突
+        await self._db.rollback()
+
+        client = MultiServerMCPClient(connections={server_name: conn_cfg})
 
         t0 = time.perf_counter()
         healthy = False
@@ -174,8 +179,8 @@ class McpService:
 
         try:
             tools = await asyncio.wait_for(
-                client.get_tools(server_name=server.name),
-                timeout=server.timeout_seconds,
+                client.get_tools(server_name=server_name),
+                timeout=timeout_seconds,
             )
             healthy = True
             tools_info = [
@@ -188,7 +193,7 @@ class McpService:
             ]
         except Exception as exc:  # noqa: BLE001
             error_msg = str(exc) or exc.__class__.__name__
-            logger.warning("MCP health check failed name=%s error=%s", server.name, error_msg)
+            logger.warning("MCP health check failed name=%s error=%s", server_name, error_msg)
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
 

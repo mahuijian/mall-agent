@@ -12,6 +12,21 @@ _FORBIDDEN_KEYWORDS = re.compile(
     re.IGNORECASE,
 )
 
+BLACKLIST_SQL_TABLES = re.compile(
+    r"\b(sys_admin_users|payment_secret_keys|customer_bank_cards|user_passwords|audit_logs)\b",
+    re.IGNORECASE,
+)
+
+ORDER_NO_REGEX = re.compile(r"\bORD[-_]?\d{4,20}\b", re.IGNORECASE)
+ERR_CODE_REGEX = re.compile(r"\bERR_[A-Z0-9_]+\b", re.IGNORECASE)
+
+# 给审批台前端展示的风险等级元数据
+RISK_METADATA: dict[str, dict[str, str]] = {
+    "create_refund": {"level": "P0", "category": "资金退款", "hint": "核对实付可退余额与赔付比例"},
+    "sync_payment_order_status": {"level": "P1", "category": "掉单状态补偿", "hint": "核对网关 trade_no 是否确为 SUCCESS"},
+    "cancel_order": {"level": "P1", "category": "履约拦截", "hint": "确认未签收且可拦截仓库发货"},
+}
+
 # 2. 允许大模型做统计分析的白名单表（防止大模型去 SELECT * FROM t_chat_message 偷看隐私会话！）
 _ALLOWED_TABLES = {"t_api_error_log", "t_llm_call_log"}
 
@@ -55,6 +70,44 @@ def validate_and_rewrite_sql(raw_sql: str)->str:
         sql = re.sub(r"\bLIMIT\s+\d+\b", f"LIMIT {MAX_SQL_ROWS}", sql, flags=re.IGNORECASE)
 
     return sql
+
+# =====================================================================
+# 4. SQL 与退款确定性校验纯函数（100% 确定性 Python 逻辑，零 LLM 参与）
+# =====================================================================
+
+def validate_readonly_sql(sql: str) -> str | None:
+    """校验 SQL 安全性。合法返回 None；违规返回以 'HARD:' 或 'SOFT:' 开头的错误说明。"""
+    # 去掉行注释与块注释，防止 /* ... */ 绕过检测
+    cleaned = re.sub(r"--.*?$", "", sql, flags=re.MULTILINE)
+    cleaned = re.sub(r"/\*.*?\*/", "", cleaned, flags=re.DOTALL).strip()
+
+    if not cleaned:
+        return "SOFT: SQL 语句不能为空。"
+
+    # 1. 黑名单机密表触碰检测 -> 属于红线越权，直接触发 HARD 硬阻断！
+    blacklist_hit = BLACKLIST_SQL_TABLES.search(cleaned)
+    if blacklist_hit:
+        return f"HARD: 安全红线告警！严禁查询受保护敏感表 [{blacklist_hit.group(0)}]。"
+
+    # 2. 禁止分号多语句堆叠注入
+    if ";" in cleaned.rstrip(";"):
+        return "HARD: 检测到多语句分号注入特征，已阻断执行。"
+
+    # 3. 仅允许 SELECT 或 WITH ... SELECT，严禁任何 DDL/DML 危险关键字
+    if not cleaned.upper().startswith(("SELECT", "WITH")):
+        return "SOFT: 仅允许执行只读 SELECT 查询语句。"
+    kw_hit = _FORBIDDEN_KEYWORDS.search(cleaned)
+    if kw_hit:
+        return f"HARD: 检测到高危 SQL 关键字 [{kw_hit.group(0)}]，已阻断。"
+
+    # 4. 强制要求带 LIMIT <= 100（属于可自愈问题，SOFT 软拦截让模型补上 LIMIT）
+    limit_match = re.search(r"\bLIMIT\s+(\d+)\b", cleaned, re.IGNORECASE)
+    if not limit_match:
+        return "SOFT: 查询语句缺少 LIMIT 限制，请在 SQL 末尾加上 LIMIT 20 后重试。"
+    if int(limit_match.group(1)) > 100:
+        return "SOFT: 单次查询 LIMIT 不得超过 100 行，请调小 LIMIT 后重试。"
+
+    return None
 
 class MetricsSqlToolService:
 

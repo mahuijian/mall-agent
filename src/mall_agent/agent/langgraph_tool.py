@@ -45,8 +45,8 @@ def _owner_order(order_id: str, config: RunnableConfig) -> dict[str, Any]:
 
 @tool
 async def query_order(
-    order_id: Annotated[str, Field(description="订单号，例如 ORD-1001")],
-    config: RunnableConfig,
+        order_id: Annotated[str, Field(description="订单号，例如 ORD-1001")],
+        config: RunnableConfig,
 ) -> str:
     """查询订单详情：商品、实付金额、已退金额、订单状态。只读操作。"""
     order = _owner_order(order_id, config)
@@ -98,11 +98,12 @@ async def create_refund(order_id: Annotated[str, Field(description="订单号")]
     REFUND_LEDGER[tool_call_id] = record
     return json.dumps({"success": True, **record}, ensure_ascii=False)
 
+
 @tool
 async def cancel_order(
-    order_id: Annotated[str, Field(description="订单号")],
-    reason: Annotated[str, Field(min_length=2, max_length=200, description="取消原因")],
-    config: RunnableConfig,
+        order_id: Annotated[str, Field(description="订单号")],
+        reason: Annotated[str, Field(min_length=2, max_length=200, description="取消原因")],
+        config: RunnableConfig,
 ) -> str:
     """取消订单并拦截物流（履约变更，高危）。"""
     logging.info("取消订单")
@@ -110,28 +111,37 @@ async def cancel_order(
     if o["status"] == "SIGNED":
         raise ToolException("订单已签收，不能取消，请走退款流程")
     o["status"] = "CANCELLED"
-    return json.dumps({"success": True, "order_id": order_id, "status": "CANCELLED"},ensure_ascii=False)
+    return json.dumps({"success": True, "order_id": order_id, "status": "CANCELLED"}, ensure_ascii=False)
 
 
 @tool
 async def notify_customer(
-    order_id: Annotated[str, Field(description="订单号")],
-    content: Annotated[str, Field(min_length=2, max_length=300, description="短信内容")],
-    config: RunnableConfig,
+        order_id: Annotated[str, Field(description="订单号")],
+        content: Annotated[str, Field(min_length=2, max_length=300, description="短信内容")],
+        config: RunnableConfig,
 ) -> str:
     """给用户发送短信通知（对外触达，高危）。"""
     logging.info("给用户发送短信通知")
     _owner_order(order_id, config)
     NOTIFY_LOG.append({"order_id": order_id, "content": content})
-    return json.dumps({"success": True, "channel": "sms"},ensure_ascii=False)
+    return json.dumps({"success": True, "channel": "sms"}, ensure_ascii=False)
 
 
-READ_ONLY_TOOLS = [query_logistics,query_order,search_refund_policy]
+READ_ONLY_TOOLS = [query_logistics, query_order, search_refund_policy]
+
+# 只读工具白名单（Default-Deny 零信任原则：不在白名单内的 MCP 工具全部视为高危写操作！）
+READ_ONLY_TOOL_WHITELIST: frozenset[str] = frozenset({
+    "search_sop_manual",
+    "get_order_by_order_no",
+    "get_payment_gateway_logs",
+    "query_ops_metrics_sql",
+})
+
 HIGH_RISK_TOOLS = [create_refund, cancel_order, notify_customer]
 ALL_TOOLS = READ_ONLY_TOOLS + HIGH_RISK_TOOLS
 READ_ONLY_NAMES = frozenset(t.name for t in READ_ONLY_TOOLS)
+READ_ONLY_TOOL_NAMES = frozenset(t for t in READ_ONLY_TOOL_WHITELIST)
 TOOLS_BY_NAME = {t.name: t for t in ALL_TOOLS}
-
 
 # 给审批人看的风险说明
 RISK_META: dict[str, dict[str, str]] = {
@@ -146,13 +156,6 @@ def is_high_risk(tool_name: str) -> bool:
     return tool_name not in READ_ONLY_NAMES
 
 
-
-
-
-
-
-
-
-
-
-
+def is_high_risk_tool(tool_name: str) -> bool:
+    """默认拒绝（白名单）：只有明确登记为只读的工具才放行。"""
+    return tool_name not in READ_ONLY_TOOL_NAMES

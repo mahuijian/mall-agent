@@ -12,7 +12,7 @@ class AppSettings(BaseModel):
     name: str = "mall-agent"
     display_name: str = "商城客服订单智能体"
     version: str = "0.1.0"
-    env: Literal["local", "test", "dev","prod"] = "local"
+    env: Literal["local", "test", "dev", "prod"] = "local"
     log_level: str = "INFO"
 
 
@@ -68,6 +68,12 @@ class AgentSettings(BaseModel):
     max_tool_rounds: int = Field(5, ge=1, le=10)  # 单条消息最多工具回合，防止死循环
     # 静态前缀低于此值时缓存无法生效，启动时告警
     cache_prefix_min_tokens: int = Field(1024, ge=0)
+    # 单轮对话最大推理循环步数（防死循环刷爆Token）
+    max_steps: int = Field(6, ge=0)
+    # 人工或护栏累计最大驳回次数
+    max_reject_count: int = Field(3, ge=0)
+    # AI 可提请审批的单笔退款金额硬上限（超过直接转高级专员）
+    max_ai_refund_amount: int | float = Field(2000.0, ge=0)
 
 
 class SecuritySettings(BaseModel):
