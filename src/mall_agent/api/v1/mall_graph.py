@@ -1,83 +1,47 @@
-import logging
-from typing import Any, Literal
+"""商城排障智能体（mall_graph）HTTP 路由。"""
+from typing import Annotated
 
-from fastapi import APIRouter
-from langchain_core.messages import HumanMessage
-from langgraph.types import Command
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import StreamingResponse
 
-logger = logging.getLogger(__name__)
+from mall_agent.api.deps import get_mall_graph_service
+from mall_agent.schemas.mall_graph import ChatRequest, ResumeApprovalRequest
+from mall_agent.services.mall_graph_service import MallGraphService
 
+SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no",
+}
 
-class ChatRequest(BaseModel):
-    thread_id: str
-    user_id: str
-    message: str
-
-
-class ApprovalDecisionItem(BaseModel):
-    tool_call_id: str
-    type: Literal["approve", "edit", "reject"]
-    args: dict[str, Any] | None = None
-    feedback: str | None = None
-
-
-class ResumeApprovalRequest(BaseModel):
-    thread_id: str
-    reviewer_id: str
-    decisions: list[ApprovalDecisionItem]
-
-
-# ======================= 路由 =======================
 router = APIRouter(prefix="/agent/graph", tags=["agent"])
 
 
-@router.post("/chat")
-async def chat_endpoint(req: ChatRequest) -> dict[str, Any]:
-    config = {"configurable": {"thread_id": req.thread_id, "user_id": req.user_id}}
-    graph = app.state.graph["mall_graph"]
-
-    await graph.ainvoke({"messages": [HumanMessage(req.message)]}, config=config)
-    snapshot = await graph.aget_state(config)
-
-    # 检查是否停在了 HITL interrupt() 人工审批挂起点
-    if snapshot.tasks and snapshot.tasks[0].interrupts:
-        return {
-            "status": "WAITING_APPROVAL",
-            "thread_id": req.thread_id,
-            "interrupt_payload": snapshot.tasks[0].interrupts[0].value,
-        }
-
-    return {
-        "status": "COMPLETED",
-        "thread_id": req.thread_id,
-        "reply": snapshot.values["messages"][-1].content,
-    }
-
-
-@router.post("/approve")
-async def approve_endpoint(req: ResumeApprovalRequest) -> dict[str, Any]:
-    config = {"configurable": {"thread_id": req.thread_id}}
-    graph = app.state.graph["mall_graph"]
-
-    resume_cmd = Command(
-        resume={
-            "reviewer_id": req.reviewer_id,
-            "decisions": [d.model_dump(exclude_none=True) for d in req.decisions],
-        }
+@router.post("/chat", summary="发起商城智能体排障对话（SSE 流式）")
+async def chat_endpoint(
+    req: ChatRequest,
+    request: Request,
+    svc: Annotated[MallGraphService, Depends(get_mall_graph_service)],
+) -> StreamingResponse:
+    stream = svc.start_chat(
+        thread_id=req.thread_id,
+        user_id=req.user_id,
+        message=req.message,
+        is_disconnected=request.is_disconnected,
     )
-    await graph.ainvoke(resume_cmd, config=config)
-    snapshot = await graph.aget_state(config)
+    return StreamingResponse(stream, media_type="text/event-stream", headers=SSE_HEADERS)
 
-    if snapshot.tasks and snapshot.tasks[0].interrupts:
-        return {
-            "status": "WAITING_APPROVAL",
-            "thread_id": req.thread_id,
-            "interrupt_payload": snapshot.tasks[0].interrupts[0].value,
-        }
 
-    return {
-        "status": "COMPLETED",
-        "thread_id": req.thread_id,
-        "reply": snapshot.values["messages"][-1].content,
-    }
+@router.post("/approve", summary="提交人工审批决策并恢复流式执行（SSE 流式）")
+async def approve_endpoint(
+    req: ResumeApprovalRequest,
+    request: Request,
+    svc: Annotated[MallGraphService, Depends(get_mall_graph_service)],
+) -> StreamingResponse:
+    stream = await svc.prepare_resume_stream(
+        thread_id=req.thread_id,
+        reviewer_id=req.reviewer_id,
+        decisions=req.decisions,
+        is_disconnected=request.is_disconnected,
+    )
+    return StreamingResponse(stream, media_type="text/event-stream", headers=SSE_HEADERS)

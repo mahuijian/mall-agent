@@ -22,6 +22,7 @@ from mall_agent.repositories.chat_repository import ChatRepository
 from mall_agent.repositories.mcp_repository import McpRepository
 from mall_agent.repositories.order_repository import OrderRepository
 from mall_agent.services.chat_service import ChatService
+from mall_agent.services.mall_graph_service import MallGraphService
 from mall_agent.services.mcp_service import McpService
 
 
@@ -68,3 +69,14 @@ def get_mcp_service(
     db: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> McpService:
     return McpService(db, McpRepository(db))
+
+
+def get_mall_graph_service(
+    request: Request,
+    counter: Annotated[TokenCounter, Depends(get_token_counter)],
+) -> MallGraphService:
+    return MallGraphService(
+        request.app.state.graph["mall_graph"],
+        session_factory=SessionFactory,
+        counter=counter,
+    )

@@ -21,6 +21,13 @@ import {
   HybridIngestData,
   HybridIngestRequest,
   ListSessionsParams,
+  MallGraphApproveRequest,
+  MallGraphChatRequest,
+  MallGraphDoneEvent,
+  MallGraphInterruptEvent,
+  MallGraphNodeCompletedEvent,
+  MallGraphTokenEvent,
+  MallGraphToolResultEvent,
   McpServerCreateRequest,
   McpServerData,
   McpServerListData,
@@ -846,4 +853,164 @@ export async function testMcpServer(
     `/api/v1/mcp/servers/${encodeURIComponent(serverId)}/test`,
     { method: 'POST' },
   );
+}
+
+/* ==================== 商城排障智能体 (/api/v1/agent/graph) ==================== */
+
+export interface MallGraphStreamHandlers {
+  onOpen?: (meta: { requestId: string | null }) => void;
+  onRunStarted?: (ev: { thread_id: string }, offsetMs: number) => void;
+  onNodeCompleted?: (ev: MallGraphNodeCompletedEvent, offsetMs: number) => void;
+  onProgress?: (ev: Record<string, unknown>, offsetMs: number) => void;
+  onToolResult?: (ev: MallGraphToolResultEvent, offsetMs: number) => void;
+  onInterrupt?: (ev: MallGraphInterruptEvent, offsetMs: number) => void;
+  onToken?: (ev: MallGraphTokenEvent, offsetMs: number) => void;
+  onDone?: (ev: MallGraphDoneEvent, durationMs: number) => void;
+  onError?: (ev: { thread_id?: string; message: string }, offsetMs: number) => void;
+}
+
+async function consumeMallGraphStream(
+  url: string,
+  body: unknown,
+  handlers: MallGraphStreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  const clientReqId = makeRequestId();
+  const t0 = performance.now();
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        'X-Request-Id': clientReqId,
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    if (signal?.aborted) return;
+    throw new ApiClientError({
+      message: '无法连接商城排障智能体接口，请确认后端服务已启动',
+      code: 0,
+      httpStatus: 0,
+      requestId: clientReqId,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  if (!res.ok) {
+    throw await parseErrorFromResponse(res, clientReqId);
+  }
+
+  const requestId = res.headers.get('X-Request-Id') || clientReqId;
+  handlers.onOpen?.({ requestId });
+
+  if (!res.body) {
+    throw new ApiClientError({
+      message: '浏览器不支持 ReadableStream 流式读取',
+      code: -1,
+      httpStatus: 500,
+      requestId,
+    });
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  const dispatchFrame = (rawFrame: string) => {
+    const lines = rawFrame.split(/\r?\n/);
+    let eventName = 'message';
+    const dataLines: string[] = [];
+
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+
+    if (dataLines.length === 0) return;
+    const rawData = dataLines.join('\n');
+    const offsetMs = Math.round(performance.now() - t0);
+
+    try {
+      const parsed = JSON.parse(rawData);
+      switch (eventName) {
+        case 'run_started':
+          handlers.onRunStarted?.(parsed as { thread_id: string }, offsetMs);
+          break;
+        case 'node_completed':
+          handlers.onNodeCompleted?.(parsed as MallGraphNodeCompletedEvent, offsetMs);
+          break;
+        case 'progress':
+          handlers.onProgress?.(parsed as Record<string, unknown>, offsetMs);
+          break;
+        case 'tool_result':
+          handlers.onToolResult?.(parsed as MallGraphToolResultEvent, offsetMs);
+          break;
+        case 'interrupt':
+          handlers.onInterrupt?.(parsed as MallGraphInterruptEvent, offsetMs);
+          break;
+        case 'token':
+          handlers.onToken?.(parsed as MallGraphTokenEvent, offsetMs);
+          break;
+        case 'done':
+          handlers.onDone?.(parsed as MallGraphDoneEvent, offsetMs);
+          break;
+        case 'error':
+          handlers.onError?.(parsed as { thread_id?: string; message: string }, offsetMs);
+          break;
+        default:
+          break;
+      }
+    } catch {
+      // ignore malformed JSON frame
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let sepMatch = buffer.match(/\r?\n\r?\n/);
+      while (sepMatch && sepMatch.index !== undefined) {
+        const frame = buffer.slice(0, sepMatch.index);
+        buffer = buffer.slice(sepMatch.index + sepMatch[0].length);
+        if (frame.trim()) {
+          dispatchFrame(frame);
+        }
+        sepMatch = buffer.match(/\r?\n\r?\n/);
+      }
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      dispatchFrame(buffer);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function streamMallGraphChat(
+  body: MallGraphChatRequest,
+  handlers: MallGraphStreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  return consumeMallGraphStream('/api/v1/agent/graph/chat', body, handlers, signal);
+}
+
+export async function streamMallGraphApprove(
+  body: MallGraphApproveRequest,
+  handlers: MallGraphStreamHandlers,
+  signal?: AbortSignal,
+): Promise<void> {
+  return consumeMallGraphStream('/api/v1/agent/graph/approve', body, handlers, signal);
 }

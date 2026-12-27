@@ -24,14 +24,17 @@ SYNTHESIS_SYSTEM_PROMPT = """你是商城智能客服与线上订单排障专家
 请严格遵守以下工程准则：
 1. 事实锚定：所有订单状态、实付金额、网关流水号必须以实测数据为准，严禁臆造。
 2. 遵循 SOP：若遇到 ERR_PAY_4002（网关 SUCCESS 但订单 PENDING_PAYMENT），按手册调用 `sync_payment_order_status` 补偿状态，不要盲目退款。
-3. 高危操作：退款、状态补偿、取消订单无需在文本里询问人工审批员，直接发起对应工具调用，系统护栏与审批流会自动接管。
-4. 尊重驳回：若收到 [护栏拦截] 或 [人工驳回]，必须按提示修正参数或调整方案，禁止原样重复提交！"""
+3. 列表查询：当用户查询“我的所有订单”且未提供具体订单号时，请直接调用 `list_orders` 工具查询当前登录用户的订单列表，严禁要求用户手动提供 user_id 或编造订单数据。
+4. 高危操作：退款、状态补偿、取消订单无需在文本里询问人工审批员，直接发起对应工具调用，系统护栏与审批流会自动接管。
+5. 尊重驳回：若收到 [护栏拦截] 或 [人工驳回]，必须按提示修正参数或调整方案，禁止原样重复提交！"""
+
 
 def _last_ai_message(state: MallGraphState) -> AIMessage:
     for msg in reversed(state.get("messages", [])):
         if isinstance(msg, AIMessage):
             return msg
     raise ValueError("State 中未找到 AIMessage")
+
 
 def build_mall_graph(mcp_tools: list[BaseTool],
                      checkpointer: AsyncPostgresSaver,
@@ -43,6 +46,7 @@ def build_mall_graph(mcp_tools: list[BaseTool],
     async def _call_mcp_tool_dict(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
         tool = tools_by_name.get(tool_name)
         if tool is None:
+            logger.error("tool {} not exist".format(tool_name))
             return {"ok": False, "error": f"远端 MCP Server 未注册工具: {tool_name}"}
 
         raw_res = await tool.ainvoke(args)
@@ -64,12 +68,14 @@ def build_mall_graph(mcp_tools: list[BaseTool],
         order_hit = ORDER_NO_REGEX.search(user_text)
         error_hit = ERR_CODE_REGEX.search(user_text)
         if user_text.startswith("[ALTER]") or (order_hit and error_hit):
+            logger.info("问题故障诊断")
             # 诊断或者行动
             decision = RouteDecision(intent="diagnosis_or_action",
                                      order_no=order_hit.group(0).upper() if order_hit.group(0) else None,
                                      error_code=error_hit.group(0).upper() if error_hit.group(0) else None,
                                      rag_query=user_text.replace("[ALERT]", "").strip(), )
         else:
+            logger.info("直接进入快速问答")
             # 快速问答
             structured = router_llm.with_structured_output(RouteDecision)
             decision = await structured.ainvoke([
@@ -94,16 +100,16 @@ def build_mall_graph(mcp_tools: list[BaseTool],
             "approvals": {},
         }
 
-    async def route_from_entry(state:MallGraphState) -> Literal["fast_qa"] | list[Send]:
+    async def route_from_entry(state: MallGraphState) -> Literal["fast_qa"] | list[Send]:
         """路由条件边：要么走快速问答节点，要么通过 Send API 动态并发扇出双路收集节点！"""
-        if state["intent"]=="fast_qa":
+        if state["intent"] == "fast_qa":
             return "fast_qa"
 
-        sends:list[Send] = [
+        sends: list[Send] = [
             Send(
                 "rag_manual_worker",
                 {
-                    "query":state["rag_query"] or "",
+                    "query": state["rag_query"] or "",
                     "error_code": state.get("extracted_error_code"),
                 }
             )
@@ -119,20 +125,20 @@ def build_mall_graph(mcp_tools: list[BaseTool],
         return sends
 
     # 快速咨询节点
-    async def fast_qa_node(state:MallGraphState, config: RunnableConfig)->dict[str, Any]:
+    async def fast_qa_node(state: MallGraphState, config: RunnableConfig) -> dict[str, Any]:
         sop_data = await _call_mcp_tool_dict("search_sop_manual",
-            {"query": state.get("rag_query") or state["messages"][-1].content},)
+                                             {"query": state.get("rag_query") or state["messages"][-1].content}, )
         prompt = (
             f"你是商城客服助手。请仅依据以下官方售后规则回答用户问题，简洁明了：\n"
             f"【官方规则】：{json.dumps(sop_data, ensure_ascii=False)}"
         )
 
         reply = await router_llm.ainvoke([SystemMessage(prompt), *state["messages"]], config)
-        return {"messages": reply}
+        return {"messages": [reply]}
 
     # ---------------- 节点 3a：并行分支 1 —— 检索 RAG 排障手册 ----------------
     async def rag_manual_worker(payload: RagWorkerInput) -> dict[str, Any]:
-        logger.info("[并行分支 A] 开始通过 MCP 检索排障手册: query=%s, err=%s",["query"], payload["error_code"])
+        logger.info("[并行分支 A] 开始通过 MCP 检索排障手册: query=%s, err=%s", payload["query"], payload["error_code"])
         res = await _call_mcp_tool_dict(
             "search_sop_manual",
             {"query": payload["query"], "error_code": payload["error_code"]},
@@ -176,36 +182,39 @@ def build_mall_graph(mcp_tools: list[BaseTool],
             ],
             "order_snapshots": snapshot_update,
         }
+
     # ---------------- 节点 4：Fan-in 综合分析与规划节点 ----------------
-    async def synthesize_and_plan_node(state:MallGraphState, config: RunnableConfig)->dict[str, Any]:
-        evidence_blocks = "\n".join(f"[{item['source']}: {item['content']}]" for item in state.get("evidences",[]))
+    async def synthesize_and_plan_node(state: MallGraphState, config: RunnableConfig) -> dict[str, Any]:
+        evidence_blocks = "\n".join(f"[{item['source']}: {item['content']}]" for item in state.get("evidences", []))
+        current_user_id = (config.get("configurable") or {}).get("user_id") or state.get("user_id") or ""
+        user_ctx = f"当前登录用户 user_id: {current_user_id}" if current_user_id else "当前登录用户 user_id: 未知"
         full_system = (
             f"{SYNTHESIS_SYSTEM_PROMPT}\n\n"
+            f"=== 当前会话上下文 ===\n{user_ctx}\n\n"
             f"=== 并行预采集的权威上下文证据 ===\n{evidence_blocks or '（暂无预采集证据，可按需调用只读查询工具）'}"
         )
 
-        ai_messages = llm_with_mcp_tools.ainvoke([SystemMessage(full_system), *state["messages"]], config)
+        ai_messages = await llm_with_mcp_tools.ainvoke([SystemMessage(full_system), *state["messages"]], config)
         return {
             "messages": [ai_messages],
             "step_count": state.get("step_count", 0) + 1,
         }
 
-
     # ---------------- 节点 5：纯 Python 确定性护栏节点 (Deterministic Guardrails) ----------------
-    async def guardrail_node(state:MallGraphState, config: RunnableConfig)->dict[str, Any]:
+    async def guardrail_node(state: MallGraphState, config: RunnableConfig) -> dict[str, Any]:
         last_ai = _last_ai_message(state)
 
         agent_setting = get_settings().agent
 
         if not last_ai.tool_calls:
-            return {"guardrail_decision":"end"}
+            return {"guardrail_decision": "end"}
 
         if state.get("step_count", 0) > agent_setting.max_steps:
             return {
                 "guardrail_decision": "handoff",
                 "handoff_reason": f"推理步数超过安全上限 ({agent_setting.max_steps} 步)，触发熔断保护",
             }
-        if state.get("reject_count") > agent_setting.max_reject_count:
+        if state.get("reject_count", 0) > agent_setting.max_reject_count:
             return {
                 "guardrail_decision": "handoff",
                 "handoff_reason": f"连续驳回次数达到上限 ({agent_setting.max_reject_count} 次)，转交人工专员",
@@ -227,6 +236,18 @@ def build_mall_graph(mcp_tools: list[BaseTool],
                     status="error",
                 ))
                 continue
+            # 2a. list_orders 用户归属隔离：禁止跨用户查询订单
+            if name == "list_orders":
+                current_user_id = str((config.get("configurable") or {}).get("user_id") or state.get("user_id") or "")
+                req_user_id = args.get("user_id")
+                if current_user_id and req_user_id is not None and str(req_user_id) != current_user_id:
+                    soft_error_msgs.append(ToolMessage(
+                        content=f"[护栏拦截] 无权查询其他用户（{req_user_id}）的订单，请使用当前用户 user_id={current_user_id}。",
+                        tool_call_id=tc["id"],
+                        name=name,
+                        status="error",
+                    ))
+                    continue
             # 2b. SQL 查询确定性语法与黑名单表校验
             if name == "query_ops_metrics_sql":
                 sql_err = validate_readonly_sql(str(args.get("sql", "")))
@@ -402,7 +423,7 @@ def build_mall_graph(mcp_tools: list[BaseTool],
             },
         )
 
-# ---------------- 节点 7：动态 HTTP MCP 工具执行器（含纵深防御二次校验） ----------------
+    # ---------------- 节点 7：动态 HTTP MCP 工具执行器（含纵深防御二次校验） ----------------
     async def mcp_tool_node(state: MallGraphState, config: RunnableConfig) -> dict[str, Any]:
         last_ai = _last_ai_message(state)
         already_answered_ids = {
@@ -473,7 +494,6 @@ def build_mall_graph(mcp_tools: list[BaseTool],
         ))
         return {"messages": cleanup_msgs}
 
-
     # ---------------- 组装完整 StateGraph ----------------
     g = StateGraph(MallGraphState)
     g.add_node("router", router_node)
@@ -510,12 +530,3 @@ def build_mall_graph(mcp_tools: list[BaseTool],
     g.add_edge("handoff", END)
 
     return g.compile(checkpointer=checkpointer)
-
-
-
-
-
-
-
-
-

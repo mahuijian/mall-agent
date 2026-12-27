@@ -135,6 +135,7 @@ READ_ONLY_TOOL_WHITELIST: frozenset[str] = frozenset({
     "get_order_by_order_no",
     "get_payment_gateway_logs",
     "query_ops_metrics_sql",
+    "list_orders"
 })
 
 HIGH_RISK_TOOLS = [create_refund, cancel_order, notify_customer]

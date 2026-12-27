@@ -1,16 +1,19 @@
 """MCP 服务管理业务逻辑：配置 CRUD、敏感字段脱敏、连通性探测与工具发现。"""
 import asyncio
+import json
 import logging
 import time
 import uuid
 from typing import Any
 
+from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mall_agent.core.exceptions import AppError, ErrorCode
 from mall_agent.infrastructure.db.base import utc_now
 from mall_agent.infrastructure.db.models import McpServer
+from mall_agent.infrastructure.db.session import SessionFactory
 from mall_agent.repositories.mcp_repository import McpRepository
 from mall_agent.schemas.mcp import (
     McpServerCreateRequest,
@@ -74,6 +77,29 @@ def _extract_input_schema(tool: Any) -> dict[str, Any]:
     if args_schema is not None and hasattr(args_schema, "model_json_schema"):
         return args_schema.model_json_schema()
     return {}
+
+
+async def load_enabled_mcp_tools(
+    session_factory: async_sessionmaker[AsyncSession] = SessionFactory,
+) -> list[BaseTool]:
+    """从 t_mcp_server 加载所有已启用的 MCP 工具，单个服务异常时跳过以免阻塞应用启动。"""
+    async with session_factory() as db:
+        servers, _ = await McpRepository(db).list_servers(enabled=True, limit=100)
+
+    tools: list[BaseTool] = []
+    for server in servers:
+        conn_cfg = _build_connection_config(server)
+        client = MultiServerMCPClient(connections={server.name: conn_cfg})
+        try:
+            server_tools = await asyncio.wait_for(
+                client.get_tools(server_name=server.name),
+                timeout=server.timeout_seconds,
+            )
+            tools.extend(server_tools)
+            logger.info("已加载 MCP 服务工具 name=%s count=%d", server.name, len(server_tools))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("启动加载 MCP 工具失败，已跳过 name=%s error=%s", server.name, exc)
+    return tools
 
 
 class McpService:

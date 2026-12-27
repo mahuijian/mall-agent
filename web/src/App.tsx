@@ -7,6 +7,7 @@ import {
   ExternalLink,
   MoonStar,
   PlugZap,
+  Radar,
   Sparkles,
   Sun,
   UserCheck,
@@ -16,11 +17,12 @@ import { checkHealth } from './api/client';
 import { AfterSalesWorkspace } from './components/AfterSalesWorkspace';
 import { HitlApprovalWorkspace } from './components/HitlApprovalWorkspace';
 import { IngestWorkspace } from './components/IngestWorkspace';
+import { MallGraphWorkspace } from './components/MallGraphWorkspace';
 import { McpWorkspace } from './components/McpWorkspace';
 import { OrderChatWorkspace } from './components/OrderChatWorkspace';
 import { RagWorkspace } from './components/RagWorkspace';
 
-type ActiveTab = 'chat' | 'after-sales' | 'hitl' | 'rag' | 'ingest' | 'mcp';
+type ActiveTab = 'chat' | 'mall-graph' | 'after-sales' | 'hitl' | 'rag' | 'ingest' | 'mcp';
 type ThemeMode = 'dark' | 'light';
 
 const USER_ID_STORAGE_KEY = 'mall_agent_user_id';
@@ -196,6 +198,15 @@ export const App: React.FC = () => {
 
             <button
               type="button"
+              className={`nav-tab ${activeTab === 'mall-graph' ? 'active' : ''}`}
+              onClick={() => setActiveTab('mall-graph')}
+            >
+              <Radar size={15} />
+              <span>商城排障智能体</span>
+            </button>
+
+            <button
+              type="button"
               className={`nav-tab ${activeTab === 'after-sales' ? 'active' : ''}`}
               onClick={() => setActiveTab('after-sales')}
             >
@@ -243,6 +254,7 @@ export const App: React.FC = () => {
       </header>
 
       {activeTab === 'chat' && <OrderChatWorkspace userId={userId} />}
+      {activeTab === 'mall-graph' && <MallGraphWorkspace defaultUserId={userId} />}
       {activeTab === 'after-sales' && <AfterSalesWorkspace />}
       {activeTab === 'hitl' && <HitlApprovalWorkspace />}
       {activeTab === 'rag' && (

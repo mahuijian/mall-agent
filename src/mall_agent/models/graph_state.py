@@ -39,6 +39,7 @@ class RouteDecision(BaseModel):
 
 class MallGraphState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
+    user_id: str
 
     # 路由层提取字段
     intent: Literal["fast_qa", "diagnosis_or_action"]

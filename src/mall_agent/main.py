@@ -18,10 +18,11 @@ from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
 
 from mall_agent.api.deps import get_token_counter
-from mall_agent.api.v1.router import api_router
+from mall_agent.api.router import api_router
 from mall_agent.core.config import get_settings
 from mall_agent.core.exception_handlers import register_exception_handlers
 from mall_agent.core.logging import setup_logging
+from mall_agent.core.mall_graph import build_mall_graph
 from mall_agent.core.middleware import install_request_id_middleware
 from mall_agent.infrastructure.db.session import engine
 from mall_agent.infrastructure.llm.client import LLMClient
@@ -35,6 +36,7 @@ from mall_agent.rag.reranker import LocalCrossEncoderReranker, NoopReranker
 from mall_agent.repositories.approval_repository import ApprovalStore
 from mall_agent.repositories.mcp_repository import ensure_mcp_table
 from mall_agent.services.chat_service import static_prefix_tokens
+from mall_agent.services.mcp_service import load_enabled_mcp_tools
 
 logger = logging.getLogger(__name__)
 _WEB_DIST_DIR = Path(__file__).resolve().parents[2] / "web" / "dist"
@@ -57,6 +59,7 @@ def create_app() -> FastAPI:
         qdrant = QdrantClient(url=settings.rag.qdrant_url)
         embed_model = SentenceTransformer(MODEL_NAME)
         reranker = LocalCrossEncoderReranker() if USE_LOCAL_RERANKER else NoopReranker()
+        # 向量数据库
         retriever = HybridRetriever(
             qdrant=qdrant,
             embed_model=embed_model,
@@ -88,13 +91,16 @@ def create_app() -> FastAPI:
             # 保持 AsyncPostgresSaver 在整个应用运行期间存活，避免退出 async with 后连接提前关闭
             async with AsyncPostgresSaver.from_conn_string(pg_dsn) as checkpointer:
                 await checkpointer.setup()
-                app.state.graph = {
-                    "day_2_sse_graph": create_ecommerce_graph(checkpointer),
-                    "day_3_approvals_graph": build_approval_graph(checkpointer, approval_llm),
-                }
                 app.state.approval_store = ApprovalStore()
                 await app.state.approval_store.ensure_table()
                 await ensure_mcp_table()
+
+                mcp_tools = await load_enabled_mcp_tools()
+                app.state.graph = {
+                    "day_2_sse_graph": create_ecommerce_graph(checkpointer),
+                    "day_3_approvals_graph": build_approval_graph(checkpointer, approval_llm),
+                    "mall_graph": build_mall_graph(mcp_tools, checkpointer, approval_llm, approval_llm),
+                }
                 yield
         finally:
             await openai_client.close()

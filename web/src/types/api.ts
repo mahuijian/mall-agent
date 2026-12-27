@@ -515,5 +515,124 @@ export interface McpServerTestData {
   error: string | null;
 }
 
+/* ==================== /api/v1/agent/graph (商城排障智能体 mall_graph) ==================== */
+
+export interface MallGraphChatRequest {
+  thread_id: string;
+  user_id: string;
+  message: string;
+}
+
+export interface MallGraphApprovalDecision {
+  tool_call_id: string;
+  type: 'approve' | 'edit' | 'reject';
+  args?: Record<string, unknown> | null;
+  feedback?: string | null;
+}
+
+export interface MallGraphApproveRequest {
+  thread_id: string;
+  reviewer_id: string;
+  decisions: MallGraphApprovalDecision[];
+}
+
+export interface MallGraphPendingAction {
+  tool_call_id: string;
+  tool_name: string;
+  args: Record<string, unknown>;
+  risk?: {
+    level?: string;
+    category?: string;
+    hint?: string;
+    [key: string]: unknown;
+  };
+  allowed_decisions: Array<'approve' | 'edit' | 'reject'>;
+}
+
+export interface MallGraphInterruptPayload {
+  kind?: string;
+  agent_plan?: string;
+  order_context?: Record<string, unknown>;
+  pending_actions: MallGraphPendingAction[];
+  [key: string]: unknown;
+}
+
+export interface MallGraphInterruptEvent {
+  thread_id: string;
+  interrupt_id: string;
+  payload: MallGraphInterruptPayload;
+}
+
+export interface MallGraphNodeCompletedEvent {
+  node: string;
+  title: string;
+}
+
+export interface MallGraphTokenEvent {
+  node: string;
+  text: string;
+}
+
+export interface MallGraphToolResultEvent {
+  tool: string;
+  tool_call_id: string;
+  status: string;
+  content: string;
+}
+
+export interface MallGraphDoneEvent {
+  thread_id: string;
+  status: 'WAITING_APPROVAL' | 'COMPLETED' | string;
+  checkpoint_id?: string | null;
+}
+
+export interface MallGraphEventLogEntry {
+  id: string;
+  offsetMs: number;
+  event:
+    | 'run_started'
+    | 'node_completed'
+    | 'progress'
+    | 'tool_result'
+    | 'interrupt'
+    | 'token'
+    | 'done'
+    | 'error';
+  summary: string;
+}
+
+export interface MallGraphTurnMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  streaming?: boolean;
+  replyNode?: string;
+  completedNodes?: MallGraphNodeCompletedEvent[];
+  toolResults?: MallGraphToolResultEvent[];
+  interrupt?: MallGraphInterruptEvent;
+  interruptResolved?: boolean;
+  resolvedRejected?: boolean;
+  resolvedSummary?: string;
+  doneStatus?: string;
+  checkpointId?: string | null;
+  durationMs?: number;
+  requestId?: string | null;
+  error?: string;
+}
+
+export interface MallGraphThreadRecord {
+  threadId: string;
+  userId: string;
+  title: string;
+  status: string;
+  latestCheckpointId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  turns: MallGraphTurnMessage[];
+  eventLogs: MallGraphEventLogEntry[];
+}
+
+
 
 
