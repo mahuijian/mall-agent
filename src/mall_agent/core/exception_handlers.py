@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from mall_agent.core.exceptions import AppError, ErrorCode
-from mall_agent.core.logging import request_id_ctx
+from mall_agent.core.log_config import request_id_ctx
 
 logger = logging.getLogger(__name__)
 

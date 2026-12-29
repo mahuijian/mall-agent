@@ -21,7 +21,7 @@ from mall_agent.api.deps import get_token_counter
 from mall_agent.api.router import api_router
 from mall_agent.core.config import get_settings
 from mall_agent.core.exception_handlers import register_exception_handlers
-from mall_agent.core.logging import setup_logging
+from mall_agent.core.log_config import setup_logging
 from mall_agent.core.mall_graph import build_mall_graph
 from mall_agent.core.middleware import install_request_id_middleware
 from mall_agent.infrastructure.db.session import engine

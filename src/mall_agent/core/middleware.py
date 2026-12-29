@@ -3,7 +3,7 @@ import uuid
 
 from fastapi import FastAPI, Request
 
-from mall_agent.core.logging import request_id_ctx
+from mall_agent.core.log_config import request_id_ctx
 
 
 def install_request_id_middleware(app: FastAPI) -> None:
