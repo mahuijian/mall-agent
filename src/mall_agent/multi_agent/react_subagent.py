@@ -133,7 +133,7 @@ def build_react_subagent(*,
     g.add_edge(START, "prepare")
     g.add_edge("prepare", "reason")
     g.add_conditional_edges("reason", reason_after_node, ["guard", "summarize"])
-    g.add_edge("tool", "reason")
+    g.add_edge("tools", "reason")
 
     g.add_edge("summarize", END)
 

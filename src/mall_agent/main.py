@@ -17,6 +17,7 @@ from openai import AsyncOpenAI
 from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
 
+from mall_agent.agent.rag_tools import KnowledgeToolService, build_rag_tools
 from mall_agent.api.deps import get_token_counter
 from mall_agent.api.router import api_router
 from mall_agent.core.config import get_settings
@@ -97,13 +98,20 @@ def create_app() -> FastAPI:
                 await ensure_mcp_table()
 
                 mcp_tools = await load_enabled_mcp_tools()
+                rag_tools = build_rag_tools(
+                    KnowledgeToolService(
+                        retriever=retriever,
+                        qdrant=qdrant,
+                        tenant_id=settings.rag.tenant,
+                    )
+                )
                 app.state.graph = {
                     "day_2_sse_graph": create_ecommerce_graph(checkpointer),
                     "day_3_approvals_graph": build_approval_graph(checkpointer, approval_llm),
                     # "mall_graph": build_mall_graph(mcp_tools, checkpointer, approval_llm, approval_llm),
                     "mall_multi_graph": build_mall_multi_agent(
                         mcp_tools=mcp_tools,
-                        local_tools=RAG_TOOLS,  # rag_tools.py 里导出的本地工具列表
+                        local_tools=rag_tools,
                         checkpointer=checkpointer,
                         router_llm=approval_llm,
                         main_llm=approval_llm,

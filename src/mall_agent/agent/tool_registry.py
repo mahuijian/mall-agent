@@ -3,14 +3,19 @@ from typing import Literal
 
 from langchain_core.tools import BaseTool
 
-
 logger = logging.getLogger(__name__)
 
-ShardName = Literal["knowledge", "data", "ops"]
+ShardName = Literal["knowledge", "data", "order"]
 
 TOOL_SHARDS: dict[ShardName, tuple[str, ...]] = {
     # 知识域：只读，低风险
-    "knowledge": ("search_sop_manual", "hybrid_search_kb", "get_error_code_detail"),
+    "knowledge": (
+        "search_sop_manual",
+        # "hybrid_search_kb",
+        # "get_error_code_detail",
+        "search_knowledge_base",
+        "read_full_section",
+    ),
     # 数据域：只读，但有 SQL 注入 / 越权风险 → 子图内置 SQL 护栏
     "data": (
         "get_order_by_order_no",
@@ -19,8 +24,12 @@ TOOL_SHARDS: dict[ShardName, tuple[str, ...]] = {
         "get_payment_gateway_logs",
         "query_ops_metrics_sql",
     ),
-    # 执行域：高危写操作 → 子图内置金额护栏 + HITL 审批
-    "ops": ("create_refund", "cancel_order", "sync_payment_order_status"),
+    # 订单执行域：高危写操作 → 子图内置金额护栏 + HITL 审批
+    "order": (
+        "create_refund",
+        "cancel_order",
+        # "sync_payment_order_status",  # 待远端 MCP Server 注册后再启用
+    ),
 }
 
 def shard_tools(all_tools: list[BaseTool]) -> dict[str, list[BaseTool]]:

@@ -1,4 +1,4 @@
-"""执行子 Agent：退款 / 取消 / 状态补偿。高危写操作，内置确定性护栏 + HITL 审批。"""
+"""订单执行子 Agent：退款 / 取消 / 状态补偿。高危写操作，内置确定性护栏 + HITL 审批。"""
 from typing import Annotated, Any, Awaitable, Callable, NotRequired, TypedDict
 
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
@@ -8,23 +8,23 @@ from langgraph.graph import add_messages
 from langgraph.types import interrupt
 
 from mall_agent.multi_agent.evidence_store import EvidenceStore
-from mall_agent.multi_agent.prompts import OPS_PROMPT
+from mall_agent.multi_agent.prompts import ORDER_PROMPT
 from mall_agent.multi_agent.react_subagent import build_react_subagent, reject_all
 
 OrderReader = Callable[[str], Awaitable[dict[str, Any] | None]]
 
 
-class OpsInput(TypedDict):
+class OrderInput(TypedDict):
     task: str
     user_id: str
     order_no: NotRequired[str | None]
 
 
-class OpsOutput(TypedDict):
+class OrderOutput(TypedDict):
     report: dict[str, Any]
 
 
-class OpsState(TypedDict, total=False):
+class OrderState(TypedDict, total=False):
     task: str
     user_id: str
     order_no: str | None
@@ -33,8 +33,8 @@ class OpsState(TypedDict, total=False):
     report: dict[str, Any]
 
 
-def make_ops_guard(order_reader: OrderReader, max_refund_amount: float):
-    async def ops_guard(ai: AIMessage, state: dict[str, Any], config: RunnableConfig) -> list[ToolMessage] | None:
+def make_order_guard(order_reader: OrderReader, max_refund_amount: float):
+    async def order_guard(ai: AIMessage, state: dict[str, Any], config: RunnableConfig) -> list[ToolMessage] | None:
         # ---------- 第 1 关：纯 Python 确定性护栏 ----------
         errors: dict[str, str] = {}
         for tc in ai.tool_calls:
@@ -60,8 +60,8 @@ def make_ops_guard(order_reader: OrderReader, max_refund_amount: float):
         # ---------- 第 2 关：HITL 人工审批（和第四周的前端审批协议保持一致）----------
         # 注意：恢复执行时，本函数会从头重新执行，上面的 order_reader 会再跑一次 → 必须是只读、幂等的
         resume: dict[str, Any] = interrupt({
-            "type": "ops_approval",
-            "agent": "ops_agent",
+            "type": "order_approval",
+            "agent": "order_agent",
             "actions": [{"tool_call_id": tc["id"], "tool": tc["name"], "args": tc["args"]} for tc in ai.tool_calls],
         })
         decisions = {d["tool_call_id"]: d for d in resume.get("decisions", [])}
@@ -72,10 +72,10 @@ def make_ops_guard(order_reader: OrderReader, max_refund_amount: float):
         }
         return reject_all(ai, rejected) if rejected else None
 
-    return ops_guard
+    return order_guard
 
 
-def build_ops_execution_agent(
+def build_order_agent(
     llm: Any,
     tools: list[BaseTool],
     evidence_store: EvidenceStore,
@@ -87,15 +87,15 @@ def build_ops_execution_agent(
         return f"{state['task']}\n当前用户 user_id={state['user_id']}；目标订单={state.get('order_no') or '未提供'}"
 
     return build_react_subagent(
-        name="ops_agent",
-        state_schema=OpsState,
-        input_schema=OpsInput,
-        output_schema=OpsOutput,
+        name="order_agent",
+        state_schema=OrderState,
+        input_schema=OrderInput,
+        output_schema=OrderOutput,
         llm=llm,
         tools=tools,
-        system_prompt=OPS_PROMPT,
+        system_prompt=ORDER_PROMPT,
         render_task=render_task,
         evidence_store=evidence_store,
-        guard=make_ops_guard(order_reader, max_refund_amount),
+        guard=make_order_guard(order_reader, max_refund_amount),
         max_tool_rounds=2,       # 写操作最多 2 轮，宁可失败也不要反复尝试
     )

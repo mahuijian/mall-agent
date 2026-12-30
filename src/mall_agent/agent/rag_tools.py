@@ -1,6 +1,8 @@
 import asyncio
+import json
 from typing import Any
 
+from langchain_core.tools import BaseTool, tool
 from qdrant_client import QdrantClient, models
 
 from mall_agent.rag.hybrid_ingest import HYBRID_COLLECTION
@@ -14,7 +16,7 @@ class KnowledgeToolService:
         self._qdrant = qdrant
         self._tenant_id = tenant_id
 
-    async def search_knowledge_base(self, query: str, category: str) -> dict[str, Any]:
+    async def search_knowledge_base(self, query: str, category: str | None = None) -> dict[str, Any]:
         all_hits = await asyncio.to_thread(
             self._retriever.search,
             query,
@@ -108,3 +110,55 @@ class KnowledgeToolService:
             "section": section,
             "full_content": full_text,
         }
+
+
+def build_rag_tools(knowledge_svc: KnowledgeToolService) -> list[BaseTool]:
+    """将 KnowledgeToolService 封装为可直接挂载到 LangGraph 的本地只读 Tool 列表。"""
+
+    @tool
+    async def search_knowledge_base(query: str, category: str | None = None) -> str:
+        """检索商城本地知识库（售后政策、退换货、支付与发票、优惠券与会员规则等）。
+
+        Args:
+            query: 标准商城业务检索词，例如“无理由退货”“重复支付”“增值税专用发票”。
+            category: 可选业务模块分类过滤（对应文档 front matter 的 module 字段）。
+        """
+        result = await knowledge_svc.search_knowledge_base(query=query, category=category)
+        return json.dumps(result, ensure_ascii=False)
+
+    @tool
+    async def read_full_section(doc_id: str, section: str) -> str:
+        """根据 doc_id 和章节标题读取知识库文档的完整父块内容。
+
+        Args:
+            doc_id: search_knowledge_base 返回的文档 ID。
+            section: 章节标题（支持完整路径如“退换货政策 > 不支持无理由退货的商品”或末级标题）。
+        """
+        result = await knowledge_svc.read_full_section(doc_id=doc_id, section=section)
+        return json.dumps(result, ensure_ascii=False)
+
+    @tool()
+    async def search_sop_manual(query: str, error_code: str | None = None) -> dict[str, Any]:
+        """检索电商售后政策与线上故障排障 SOP 手册（只读）。"""
+        docs = []
+        if error_code == "ERR_PAY_4002" or "ERR_PAY_4002" in query or "待支付" in query:
+            docs.append({
+                "doc_id": "SOP-PAY-019",
+                "title": "错误码 ERR_PAY_4002（支付成功但订单卡在待支付）排障手册",
+                "content": (
+                    "1. 根因：大促峰值下微信支付异步回调抢占订单行锁超时，导致掉单。\n"
+                    "2. 核实步骤：必须比对订单状态与支付网关流水。若订单为 PENDING_PAYMENT 且网关流水 gateway_status=SUCCESS：\n"
+                    "   - 禁忌：除非用户明确要求退款不要商品，否则优先推进履约，严禁未经核实直接退款。"
+                ),
+            })
+        if "生鲜" in query or "车厘子" in query or "坏果" in query or "退" in query:
+            docs.append({
+                "doc_id": "POL-FRESH-001",
+                "title": "生鲜类目坏果包赔售后规则",
+                "content": "签收 24 小时内反馈坏果，按坏果比例计算赔付退款（不超过实付金额）；不支持无理由整单退货拒收。",
+            })
+        return {"ok": True,
+                "hits": docs or [{"title": "通用客服规范", "content": "未命中专属SOP，请核实订单实况后处理。"}]}
+
+
+    return [search_knowledge_base, read_full_section, search_sop_manual]

@@ -132,6 +132,8 @@ READ_ONLY_TOOLS = [query_logistics, query_order, search_refund_policy]
 # 只读工具白名单（Default-Deny 零信任原则：不在白名单内的 MCP 工具全部视为高危写操作！）
 READ_ONLY_TOOL_WHITELIST: frozenset[str] = frozenset({
     "search_sop_manual",
+    "search_knowledge_base",
+    "read_full_section",
     "get_order_by_order_no",
     "get_payment_gateway_logs",
     "query_ops_metrics_sql",

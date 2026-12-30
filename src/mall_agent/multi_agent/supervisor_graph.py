@@ -17,11 +17,11 @@ from mall_agent.multi_agent.prompts import SUPERVISOR_PROMPT, RESPOND_PROMPT
 
 logger = logging.getLogger(__name__)
 
-AgentName = Literal["knowledge_agent", "data_agent", "ops_agent"]
+AgentName = Literal["knowledge_agent", "data_agent", "order_agent"]
 
 
 class SupervisorDecision(BaseModel):
-    next: Literal["knowledge_agent", "data_agent", "ops_agent", "finish", "handoff_human"]
+    next: Literal["knowledge_agent", "data_agent", "order_agent", "finish", "handoff_human"]
     task: str = Field(default="", description="派给下属的自包含任务：写清订单号、错误码、要做什么")
     reason: str = Field(description="路由理由，不超过 50 字")
 
@@ -69,7 +69,7 @@ def build_supervisor_graph(*,
                            main_llm: Any,
                            knowledge_graph: Any,
                            data_graph: Any,
-                           ops_graph: Any,
+                           order_graph: Any,
                            checkpointer: Any = None,
                            max_steps: int = 6, ):
     decider = router_llm.with_structured_output(SupervisorDecision)  # ★ 主管不 bind_tools
@@ -88,7 +88,7 @@ def build_supervisor_graph(*,
 
     async def supervisor(
             state: SupervisorState, config: RunnableConfig
-    ) -> Command[Literal["knowledge_agent", "data_agent", "ops_agent", "respond", "handoff_human"]]:
+    ) -> Command[Literal["knowledge_agent", "data_agent", "order_agent", "respond", "handoff_human"]]:
         steps = state.get("supervisor_steps", 0)
         if steps >= max_steps:
             return Command(goto="handoff_human", update={"handoff_reason": f"调度超过 {max_steps} 步，触发熔断"})
@@ -138,9 +138,9 @@ def build_supervisor_graph(*,
             "task": s.get("pending_task", ""), "user_id": s.get("user_id", ""), "order_no": s.get("order_no"),
         }
     )
-    ops_node = _make_adapter(
-        "ops_agent",
-        ops_graph,
+    order_node = _make_adapter(
+        "order_agent",
+        order_graph,
         lambda s: {
             "task": s.get("pending_task", ""), "user_id": s.get("user_id", ""), "order_no": s.get("order_no"),
         }
@@ -151,13 +151,13 @@ def build_supervisor_graph(*,
     g.add_node("supervisor", supervisor)
     g.add_node("knowledge_agent", knowledge_node)
     g.add_node("data_agent", data_node)
-    g.add_node("ops_agent", ops_node)
+    g.add_node("order_agent", order_node)
     g.add_node("respond", respond)
     g.add_node("handoff_human", handoff_human)
 
     g.add_edge(START, "intake")  # ▶ 唯一入口
     g.add_edge("intake", "supervisor")
-    for worker in ("knowledge_agent", "data_agent", "ops_agent"):
+    for worker in ("knowledge_agent", "data_agent", "order_agent"):
         g.add_edge(worker, "supervisor")  # 子 Agent 做完一律回到主管
     g.add_edge("respond", END)  # ■ 出口 1
     g.add_edge("handoff_human", END)  # ■ 出口 2

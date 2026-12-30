@@ -30,7 +30,7 @@ def build_knowledge_agent(llm: Any, tools: list[BaseTool], evidence_store: Evide
     def render_task(state: dict[str, Any]) -> str:
         return f"{state['task']}\n相关错误码：{state.get('error_code') or '无'}"
 
-    return build_react_subagent(name="KnowledgeAgent",
+    return build_react_subagent(name="knowledge_agent",
                                 state_schema=KnowledgeAgent,
                                 input_schema=KnowledgeInput,
                                 output_schema=KnowledgeOutput,

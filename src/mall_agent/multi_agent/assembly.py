@@ -7,7 +7,7 @@ from mall_agent.agent.tool_registry import shard_tools
 from mall_agent.core.config import get_settings
 from mall_agent.multi_agent.KnowledgeSubAgent.data_analysis_agent import build_data_analysis_agent
 from mall_agent.multi_agent.KnowledgeSubAgent.knowledge_agent import build_knowledge_agent
-from mall_agent.multi_agent.KnowledgeSubAgent.order_agent import build_ops_execution_agent
+from mall_agent.multi_agent.KnowledgeSubAgent.order_agent import build_order_agent
 from mall_agent.multi_agent.evidence_store import EvidenceStore, InMemoryEvidenceStore
 from mall_agent.multi_agent.supervisor_graph import build_supervisor_graph
 
@@ -46,8 +46,8 @@ def build_mall_multi_agent(*,
         main_llm=main_llm,
         knowledge_graph=build_knowledge_agent(sub_llm, shards["knowledge"], store),
         data_graph=build_data_analysis_agent(sub_llm, shards["data"], store),
-        ops_graph=build_ops_execution_agent(
-            main_llm, shards["ops"], store,  # 高危写操作用强模型
+        order_graph=build_order_agent(
+            main_llm, shards["order"], store,  # 高危写操作用强模型
             order_reader=order_reader,
             max_refund_amount=agent_settings.max_ai_refund_amount,
         ),
