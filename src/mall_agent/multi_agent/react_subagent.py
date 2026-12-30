@@ -22,6 +22,7 @@ TOOL_SNIPPET_CHARS = 1500
 
 logger = logging.getLogger(__name__)
 
+
 def reject_all(ai: AIMessage, contents: dict[str, str]) -> list[ToolMessage]:
     """为 AIMessage 的【每一个】tool_call 都生成 ToolMessage。
 
@@ -37,6 +38,7 @@ def reject_all(ai: AIMessage, contents: dict[str, str]) -> list[ToolMessage]:
         )
         for tc in ai.tool_calls
     ]
+
 
 async def _render_transcript(
         agent: str, messages: Sequence[AnyMessage], store: EvidenceStore
@@ -89,7 +91,7 @@ def build_react_subagent(*,
 
     async def reason_node(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
         ai: AIMessage = await llm_with_tools.ainvoke(state["messages"], config)
-        rounds = state.get("tool_rounds", 0)(1 if state["tool_rounds"] else 0)
+        rounds = state.get("tool_rounds", 0) + (1 if state["tool_rounds"] else 0)
         return {"messages": [ai],
                 "tool_rounds": rounds,
                 }
