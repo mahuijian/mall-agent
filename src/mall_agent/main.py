@@ -28,6 +28,7 @@ from mall_agent.infrastructure.db.session import engine
 from mall_agent.infrastructure.llm.client import LLMClient
 from mall_agent.langgraph.day2_fastapi_sse_server import create_ecommerce_graph
 from mall_agent.langgraph.graph import build_graph as build_approval_graph
+from mall_agent.multi_agent.assembly import build_mall_multi_agent
 from mall_agent.rag.hybrid_search import USE_LOCAL_RERANKER, HybridRetriever
 from mall_agent.rag.ingest import MODEL_NAME
 from mall_agent.rag.query_rewriter import QueryRewriter
@@ -99,13 +100,22 @@ def create_app() -> FastAPI:
                 app.state.graph = {
                     "day_2_sse_graph": create_ecommerce_graph(checkpointer),
                     "day_3_approvals_graph": build_approval_graph(checkpointer, approval_llm),
-                    "mall_graph": build_mall_graph(mcp_tools, checkpointer, approval_llm, approval_llm),
+                    # "mall_graph": build_mall_graph(mcp_tools, checkpointer, approval_llm, approval_llm),
+                    "mall_multi_graph": build_mall_multi_agent(
+                        mcp_tools=mcp_tools,
+                        local_tools=RAG_TOOLS,  # rag_tools.py 里导出的本地工具列表
+                        checkpointer=checkpointer,
+                        router_llm=approval_llm,
+                        main_llm=approval_llm,
+                        sub_llm=approval_llm,
+                    ),
+
                 }
                 yield
         finally:
             await openai_client.close()
             qdrant.close()
-            await engine.dispose()        # 关闭时释放连接池
+            await engine.dispose()  # 关闭时释放连接池
 
     app = FastAPI(title=settings.app.display_name, version=settings.app.version,
                   lifespan=lifespan)

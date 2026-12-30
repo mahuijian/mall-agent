@@ -76,7 +76,8 @@ def get_mall_graph_service(
     counter: Annotated[TokenCounter, Depends(get_token_counter)],
 ) -> MallGraphService:
     return MallGraphService(
-        request.app.state.graph["mall_graph"],
+        # request.app.state.graph["mall_graph"],
+        request.app.state.graph["mall_multi_graph"],
         session_factory=SessionFactory,
         counter=counter,
     )
