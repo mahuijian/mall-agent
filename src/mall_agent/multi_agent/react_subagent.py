@@ -1,4 +1,5 @@
 import json
+import logging
 from typing import Any, Sequence, Callable, Literal, Awaitable
 
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage, AnyMessage
@@ -19,6 +20,7 @@ ToolGuard = Callable[[AIMessage, dict[str, Any], RunnableConfig], Awaitable[list
 # 每条工具报文送入"压缩器"的最大字符数
 TOOL_SNIPPET_CHARS = 1500
 
+logger = logging.getLogger(__name__)
 
 def reject_all(ai: AIMessage, contents: dict[str, str]) -> list[ToolMessage]:
     """为 AIMessage 的【每一个】tool_call 都生成 ToolMessage。
@@ -75,6 +77,7 @@ def build_react_subagent(*,
                          guard: ToolGuard | None = None,
                          max_tool_rounds: int = 4,
                          ):
+    logger.info("building react subagent name %s", name)
     tool_list = list(tools)
     llm_with_tools = llm.bind_tools(tool_list)
     summarizer = llm.with_structured_output(SubAgentReport)
@@ -85,7 +88,7 @@ def build_react_subagent(*,
                 }
 
     async def reason_node(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
-        ai: AIMessage = await llm_with_tools.ainvoke(state, config)
+        ai: AIMessage = await llm_with_tools.ainvoke(state["messages"], config)
         rounds = state.get("tool_rounds", 0)(1 if state["tool_rounds"] else 0)
         return {"messages": [ai],
                 "tool_rounds": rounds,

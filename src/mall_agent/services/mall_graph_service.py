@@ -25,6 +25,7 @@ from mall_agent.schemas.mall_graph import ApprovalDecisionItem
 logger = logging.getLogger(__name__)
 
 NODE_DISPLAY_NAMES = {
+    # mall_graph
     "router": "意图分流完成",
     "fast_qa": "快速问答完成",
     "rag_manual_worker": "排障手册检索完成",
@@ -34,8 +35,16 @@ NODE_DISPLAY_NAMES = {
     "human_review": "人工审批处理完成",
     "mcp_tools": "MCP 工具执行完成",
     "handoff": "已转接人工客服",
+    # mall_multi_graph
+    "intake": "会话要素提取完成",
+    "supervisor": "主管调度完成",
+    "knowledge_agent": "知识专员查询完成",
+    "data_agent": "数据专员核查完成",
+    "order_agent": "订单专员执行完成",
+    "respond": "客服回复生成完成",
+    "handoff_human": "已转接人工专员",
 }
-STREAMING_REPLY_NODES = {"fast_qa", "synthesize_and_plan"}
+STREAMING_REPLY_NODES = {"fast_qa", "synthesize_and_plan", "respond"}
 
 
 def format_sse(event: str, data: dict[str, Any]) -> str:
@@ -244,7 +253,7 @@ class MallGraphService:
                                             "content": content,
                                         },
                                     )
-                        elif node == "handoff":
+                        elif node in ("handoff", "handoff_human"):
                             for m in update.get("messages", []):
                                 if isinstance(m, AIMessage) and m.content:
                                     text = m.content if isinstance(m.content, str) else str(m.content)
