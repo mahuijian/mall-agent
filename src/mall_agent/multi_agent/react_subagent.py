@@ -79,19 +79,21 @@ def build_react_subagent(*,
                          guard: ToolGuard | None = None,
                          max_tool_rounds: int = 4,
                          ):
-    logger.info("building react subagent name %s", name)
+    logger.info("构建子图 building react subagent name %s", name)
     tool_list = list(tools)
     llm_with_tools = llm.bind_tools(tool_list)
-    summarizer = llm.with_structured_output(SubAgentReport)
+    summarizer = llm.with_structured_output(SubAgentReport, method="json_mode")
 
     async def prepare_node(state: dict[str, Any]) -> dict[str, Any]:
+        logger.info("子图 %s prepare_node 开始执行", name)
         return {"messages": [SystemMessage(system_prompt), HumanMessage(render_task(state))],
                 "tool_rounds": 0,
                 }
 
     async def reason_node(state: dict[str, Any], config: RunnableConfig) -> dict[str, Any]:
+        logger.info("子图 %s reason_node 开始推理", name)
         ai: AIMessage = await llm_with_tools.ainvoke(state["messages"], config)
-        rounds = state.get("tool_rounds", 0) + (1 if state["tool_rounds"] else 0)
+        rounds = state.get("tool_rounds", 0) + (1 if ai.tool_calls else 0)
         return {"messages": [ai],
                 "tool_rounds": rounds,
                 }
@@ -104,6 +106,8 @@ def build_react_subagent(*,
         return "summarize"
 
     async def guard_node(state: dict[str, Any], config: RunnableConfig) -> Command[Literal["tools", "reason"]]:
+        logger.info("子图 %s guard_node 护栏", name)
+
         if guard is None:
             return Command(goto="tools")
 
@@ -125,6 +129,9 @@ def build_react_subagent(*,
             config,
         )
         report = report.model_copy(update={"agent": name, "evidence_refs": refs}).clipped()
+
+        logger.info("子图 %s summarize_node 出口压缩, report= %s", name, report.model_dump())
+
         return {"report": report.model_dump()}
 
     g = StateGraph(state_schema, input_schema=input_schema, output_schema=output_schema)

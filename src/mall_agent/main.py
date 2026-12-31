@@ -80,6 +80,26 @@ def create_app() -> FastAPI:
             temperature=settings.llm.chat_temperature,
             streaming=True,
         )
+
+        # 1. 结构化/内部推理模型：关闭 streaming
+        struct_llm = ChatOpenAI(
+            api_key=settings.llm.api_key.get_secret_value(),
+            base_url=settings.llm.base_url or None,
+            model=settings.llm.chat_model,
+            temperature=0.0,
+            streaming=False,
+            disable_streaming=True,  # 双重保险，防止被外层 graph.astream 强制切回流式
+        )
+
+        # 2. 面向用户的最终回复模型：保持 streaming=True
+        reply_llm = ChatOpenAI(
+            api_key=settings.llm.api_key.get_secret_value(),
+            base_url=settings.llm.base_url or None,
+            model=settings.llm.chat_model,
+            temperature=settings.llm.chat_temperature,
+            streaming=True,
+        )
+
         app.state.rag_generator = RagGenerator(
             retriever=retriever,
             openai_client=openai_client,
@@ -113,9 +133,9 @@ def create_app() -> FastAPI:
                         mcp_tools=mcp_tools,
                         local_tools=rag_tools,
                         checkpointer=checkpointer,
-                        router_llm=approval_llm,
-                        main_llm=approval_llm,
-                        sub_llm=approval_llm,
+                        router_llm=struct_llm,
+                        main_llm=reply_llm,
+                        sub_llm=struct_llm,
                     ),
 
                 }

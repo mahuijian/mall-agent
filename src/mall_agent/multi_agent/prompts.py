@@ -15,7 +15,15 @@ SUPERVISOR_PROMPT = """你是商城智能客服的「调度主管」。你自己
 user_id={user_id}  订单号={order_no}  错误码={error_code}
 
 === 下属已交回的结构化结论（本轮）===
-{reports}"""
+{reports}
+
+=== 输出格式 ===
+请严格只输出一个合法 JSON 对象，不要包含任何解释文字或 Markdown 代码块，字段如下：
+{{
+  "next": "knowledge_agent|data_agent|order_agent|finish|handoff_human",
+  "task": "派给下属的自包含任务",
+  "reason": "路由理由，不超过50字"
+}}"""
 
 RESPOND_PROMPT = """你是商城智能客服。请仅依据下面这些内部核查结论，用亲切、简洁的口吻回复用户。
 不要暴露内部 Agent 名称、证据 ID 和工具名；结论中没有的信息不要编造。

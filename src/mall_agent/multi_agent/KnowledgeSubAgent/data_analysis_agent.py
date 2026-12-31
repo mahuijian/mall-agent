@@ -27,6 +27,7 @@ class DataState(TypedDict, total=False):
     user_id: str
     order_no: str | None
     messages: Annotated[list[AnyMessage], add_messages]
+    # 当前已经执行了几轮工具调用
     tool_rounds: int
     report: dict[str, Any]
 

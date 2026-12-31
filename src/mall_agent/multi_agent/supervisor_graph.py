@@ -51,10 +51,12 @@ def _make_adapter(name: AgentName, subgraph: Any, build_input: Callable[[Supervi
             # Python 3.11+ 的 async 场景下，RunnableConfig 会通过 contextvars 自动传给子图
             out = await subgraph.ainvoke(build_input(state))
             report = out["report"]
+            logger.info("子图报告 %s", report)
         except GraphBubbleUp:
+            logger.info("子 Agent 挂起")
             raise  # ★ interrupt / Command.PARENT 必须放行，不能吞掉！
         except Exception as exc:  # 子 Agent 故障降级为 failed 结论，不拖垮主图
-            logger.exception("子 Agent %s 执行异常", name)
+            logger.exception("子 Agent %s 执行异常", name, exc)
             report = SubAgentReport(
                 agent=name, status="failed", conclusion=f"子 Agent 执行异常：{type(exc).__name__}"
             ).model_dump()
@@ -72,7 +74,7 @@ def build_supervisor_graph(*,
                            order_graph: Any,
                            checkpointer: Any = None,
                            max_steps: int = 6, ):
-    decider = router_llm.with_structured_output(SupervisorDecision)  # ★ 主管不 bind_tools
+    decider = router_llm.with_structured_output(SupervisorDecision, method="json_mode")  # ★ 主管不 bind_tools
 
     async def intake(state: SupervisorState, config: RunnableConfig) -> dict[str, Any]:
         text = _text(state["messages"][-1])
@@ -102,7 +104,7 @@ def build_supervisor_graph(*,
         decision: SupervisorDecision = await decider.ainvoke(
             [SystemMessage(system), *_dialogue(state["messages"])], config
         )
-        logger.info("[supervisor] step=%d next=%s reason=%s", steps + 1, decision.next, decision.reason)
+        logger.info("主图[supervisor] step=%d next=%s reason=%s", steps + 1, decision.next, decision.reason)
 
         goto = "respond" if decision.next == "finish" else decision.next
         update: dict[str, Any] = {"pending_task": decision.task, "supervisor_steps": steps + 1}
