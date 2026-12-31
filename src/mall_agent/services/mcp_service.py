@@ -95,6 +95,8 @@ async def load_enabled_mcp_tools(
                 client.get_tools(server_name=server.name),
                 timeout=server.timeout_seconds,
             )
+            for t in server_tools:
+                t.metadata = {**(t.metadata or {}), "mcp_server": server.name}
             tools.extend(server_tools)
             logger.info("已加载 MCP 服务工具 name=%s count=%d", server.name, len(server_tools))
         except Exception as exc:  # noqa: BLE001

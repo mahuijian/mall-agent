@@ -23,7 +23,7 @@ async def chat_endpoint(
     request: Request,
     svc: Annotated[MallGraphService, Depends(get_mall_graph_service)],
 ) -> StreamingResponse:
-    stream = svc.start_chat(
+    stream = await svc.start_chat(
         thread_id=req.thread_id,
         user_id=req.user_id,
         message=req.message,

@@ -136,6 +136,7 @@ def create_app() -> FastAPI:
                         router_llm=struct_llm,
                         main_llm=reply_llm,
                         sub_llm=struct_llm,
+                        embed_model=embed_model,
                     ),
 
                 }

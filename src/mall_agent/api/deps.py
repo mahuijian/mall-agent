@@ -80,4 +80,5 @@ def get_mall_graph_service(
         request.app.state.graph["mall_multi_graph"],
         session_factory=SessionFactory,
         counter=counter,
+        approval_store=getattr(request.app.state, "approval_store", None),
     )

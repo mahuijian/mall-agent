@@ -1,5 +1,7 @@
 """订单执行子 Agent：退款 / 取消 / 状态补偿。高危写操作，内置确定性护栏 + HITL 审批。"""
-from typing import Annotated, Any, Awaitable, Callable, NotRequired, TypedDict
+import logging
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -9,8 +11,11 @@ from langgraph.types import interrupt
 
 from mall_agent.multi_agent.evidence_store import EvidenceStore
 from mall_agent.multi_agent.prompts import ORDER_PROMPT
-from mall_agent.multi_agent.react_subagent import build_react_subagent, reject_all
+from mall_agent.multi_agent.react_subagent import build_react_subagent, merge_active_skills, reject_all
+from mall_agent.skills.dynamic_tool_router import DynamicToolRouter
+from mall_agent.skills.skill_registry import SkillRegistry
 
+logger = logging.getLogger(__name__)
 OrderReader = Callable[[str], Awaitable[dict[str, Any] | None]]
 
 
@@ -29,6 +34,7 @@ class OrderState(TypedDict, total=False):
     user_id: str
     order_no: str | None
     messages: Annotated[list[AnyMessage], add_messages]
+    active_skills: Annotated[list[str], merge_active_skills]  # 记录当前已激活的技能名
     tool_rounds: int
     report: dict[str, Any]
 
@@ -55,10 +61,13 @@ def make_order_guard(order_reader: OrderReader, max_refund_amount: float):
                 elif amount > refundable:
                     errors[tc["id"]] = f"[护栏拦截] 申请 {amount:.2f} 元超过可退余额 {refundable:.2f} 元"
         if errors:
+            logger.warning("order_guard 确定性护栏拦截 tools=%s errors=%s",
+                           [tc["name"] for tc in ai.tool_calls if tc["id"] in errors], errors)
             return reject_all(ai, errors)
 
         # ---------- 第 2 关：HITL 人工审批（和第四周的前端审批协议保持一致）----------
         # 注意：恢复执行时，本函数会从头重新执行，上面的 order_reader 会再跑一次 → 必须是只读、幂等的
+        logger.info("order_guard 触发人工审批挂起 tools=%s", [tc["name"] for tc in ai.tool_calls])
         resume: dict[str, Any] = interrupt({
             "type": "order_approval",
             "agent": "order_agent",
@@ -70,6 +79,7 @@ def make_order_guard(order_reader: OrderReader, max_refund_amount: float):
             for tc in ai.tool_calls
             if not decisions.get(tc["id"], {}).get("approved")
         }
+        logger.info("order_guard 收到审批结果 total=%d rejected=%d", len(ai.tool_calls), len(rejected))
         return reject_all(ai, rejected) if rejected else None
 
     return order_guard
@@ -77,11 +87,13 @@ def make_order_guard(order_reader: OrderReader, max_refund_amount: float):
 
 def build_order_agent(
     llm: Any,
-    tools: list[BaseTool],
     evidence_store: EvidenceStore,
     *,
+    tools: Sequence[BaseTool] = (),
     order_reader: OrderReader,
     max_refund_amount: float,
+    skill_registry: SkillRegistry | None = None,
+    tool_router: DynamicToolRouter | None = None,
 ):
     def render_task(state: dict[str, Any]) -> str:
         return f"{state['task']}\n当前用户 user_id={state['user_id']}；目标订单={state.get('order_no') or '未提供'}"
@@ -93,6 +105,8 @@ def build_order_agent(
         output_schema=OrderOutput,
         llm=llm,
         tools=tools,
+        skill_registry=skill_registry,
+        tool_router=tool_router,
         system_prompt=ORDER_PROMPT,
         render_task=render_task,
         evidence_store=evidence_store,

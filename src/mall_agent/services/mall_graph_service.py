@@ -8,6 +8,7 @@
 import asyncio
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from mall_agent.core.exceptions import AppError, ErrorCode
 from mall_agent.infrastructure.db.models import ChatSession
 from mall_agent.memory.token_counter import TokenCounter
+from mall_agent.repositories.approval_repository import ApprovalStore
 from mall_agent.repositories.chat_repository import ChatRepository
 from mall_agent.schemas.mall_graph import ApprovalDecisionItem
 
@@ -43,6 +45,7 @@ NODE_DISPLAY_NAMES = {
     "order_agent": "订单专员执行完成",
     "respond": "客服回复生成完成",
     "handoff_human": "已转接人工专员",
+    "skill_loader": "技能 SOP 加载完成",
 }
 STREAMING_REPLY_NODES = {"fast_qa", "synthesize_and_plan", "respond"}
 
@@ -76,10 +79,12 @@ class MallGraphService:
         *,
         session_factory: async_sessionmaker[AsyncSession] | None = None,
         counter: TokenCounter | None = None,
+        approval_store: ApprovalStore | None = None,
     ) -> None:
         self._graph = graph
         self._session_factory = session_factory
         self._counter = counter
+        self._approval_store = approval_store
 
     async def _save_user_turn(self, thread_id: str, user_id: str, message: str) -> uuid.UUID | None:
         if self._session_factory is None or self._counter is None:
@@ -100,6 +105,10 @@ class MallGraphService:
                 db.add(session)
                 await db.flush()
             await repo.append_messages(session_id, [{"role": "user", "content": message}])
+        logger.info(
+            "会话消息已落库 role=user thread_id=%s session_id=%s user_id=%s",
+            thread_id, session_id, uid,
+        )
         return session_id
 
     async def _save_assistant_turn(
@@ -112,8 +121,10 @@ class MallGraphService:
         async with self._session_factory() as db, db.begin():
             repo = ChatRepository(db, self._counter)
             await repo.append_messages(session_id, messages)
+        logger.info("会话消息已落库 session_id=%s count=%d roles=%s", session_id, len(messages),
+                    [m["role"] for m in messages])
 
-    def start_chat(
+    async def start_chat(
         self,
         *,
         thread_id: str,
@@ -122,6 +133,20 @@ class MallGraphService:
         is_disconnected: Callable[[], Awaitable[bool]] | None = None,
     ) -> AsyncIterator[str]:
         config = {"configurable": {"thread_id": thread_id, "user_id": user_id}}
+        snap = await self._graph.aget_state(config)
+        owner = (snap.values or {}).get("user_id") if snap else None
+        if owner and str(owner) != str(user_id):
+            logger.warning("拒绝越权访问会话 thread_id=%s owner=%s requester=%s", thread_id, owner, user_id)
+            raise AppError(ErrorCode.SESSION_FORBIDDEN, "无权访问该会话", http_status=403)
+        if snap and snap.tasks and snap.tasks[0].interrupts:
+            logger.warning("会话存在待审批操作，拒绝继续对话 thread_id=%s user_id=%s", thread_id, user_id)
+            raise AppError(
+                ErrorCode.APPROVAL_PENDING,
+                "该会话有待审批的高危操作，审批完成前不能继续对话",
+                http_status=409,
+            )
+
+        logger.info("开始排障对话 thread_id=%s user_id=%s msg_len=%d", thread_id, user_id, len(message))
         graph_input = {"messages": [HumanMessage(message)], "user_id": user_id}
         return self._stream_events(
             graph_input,
@@ -141,11 +166,17 @@ class MallGraphService:
     ) -> AsyncIterator[str]:
         snap = await self._graph.aget_state({"configurable": {"thread_id": thread_id}})
         if not (snap.tasks and snap.tasks[0].interrupts):
+            logger.warning("审批恢复被拒绝：无待审批操作 thread_id=%s reviewer_id=%s", thread_id, reviewer_id)
             raise AppError(
                 ErrorCode.APPROVAL_NOT_PENDING,
                 "该会话当前没有待审批操作",
                 http_status=409,
             )
+
+        logger.info(
+            "恢复人工审批执行 thread_id=%s reviewer_id=%s decisions=%d",
+            thread_id, reviewer_id, len(decisions),
+        )
 
         configurable: dict[str, Any] = {"thread_id": thread_id}
         if snap.values and snap.values.get("user_id"):
@@ -177,6 +208,7 @@ class MallGraphService:
         is_disconnected: Callable[[], Awaitable[bool]] | None = None,
     ) -> AsyncIterator[str]:
         thread_id = config["configurable"]["thread_id"]
+        t0 = time.perf_counter()
         if user_message is not None and user_id is not None:
             session_id = await self._save_user_turn(thread_id, user_id, user_message)
 
@@ -192,6 +224,7 @@ class MallGraphService:
                 stream_mode=["messages", "updates", "custom"],
             ):
                 if is_disconnected is not None and await is_disconnected():
+                    logger.info("客户端已断开，终止流式执行 thread_id=%s", thread_id)
                     return
 
                 if mode == "messages":
@@ -211,7 +244,23 @@ class MallGraphService:
 
                 elif mode == "updates":
                     if "__interrupt__" in chunk:
+                        current_uid = str((config.get("configurable") or {}).get("user_id") or user_id or "")
                         for intr in chunk["__interrupt__"]:
+                            saved = False
+                            if self._approval_store is not None:
+                                try:
+                                    await self._approval_store.create_pending(
+                                        thread_id, intr.id, current_uid, intr.value
+                                    )
+                                    saved = True
+                                except Exception:  # noqa: BLE001
+                                    logger.exception(
+                                        "审批单落库失败 thread_id=%s interrupt_id=%s", thread_id, intr.id
+                                    )
+                            logger.info(
+                                "触发人工审批中断 thread_id=%s interrupt_id=%s user_id=%s saved=%s",
+                                thread_id, intr.id, current_uid, saved,
+                            )
                             yield format_sse(
                                 "interrupt",
                                 {
@@ -264,6 +313,12 @@ class MallGraphService:
             is_interrupted = bool(snapshot.tasks and snapshot.tasks[0].interrupts)
             status = "WAITING_APPROVAL" if is_interrupted else "COMPLETED"
             ckpt_id = snapshot.config["configurable"].get("checkpoint_id")
+            elapsed_ms = int((time.perf_counter() - t0) * 1000)
+            logger.info(
+                "流式执行完成 thread_id=%s status=%s elapsed_ms=%d tool_count=%d reply_chars=%d ckpt=%s",
+                thread_id, status, elapsed_ms, len(tool_messages),
+                sum(len(c) for c in assistant_chunks), ckpt_id,
+            )
             yield format_sse(
                 "done",
                 {
@@ -273,6 +328,7 @@ class MallGraphService:
                 },
             )
         except asyncio.CancelledError:
+            logger.info("流式请求被取消 thread_id=%s", thread_id)
             raise
         except Exception as exc:  # noqa: BLE001
             logger.exception("mall_graph stream failed thread_id=%s", thread_id)
