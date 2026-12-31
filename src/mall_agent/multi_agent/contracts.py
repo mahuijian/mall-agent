@@ -9,7 +9,8 @@ MAX_KEY_FACTS = 8
 class SubAgentReport(BaseModel):
     agent: str = Field(default="", description="由系统填充，模型无需填写")
     status: Literal["success", "partial", "failed"] = Field(
-        description="success=任务完成；partial=部分信息缺失；failed=无法完成"
+        default="partial",
+        description="success=任务完成；partial=部分信息缺失；failed=无法完成",
     )
     conclusion: str = Field(
         description=f"给调度主管看的结论，不超过 {REPORT_MAX_CHARS} 字。严禁粘贴原始日志、SQL 结果集、JSON 报文"

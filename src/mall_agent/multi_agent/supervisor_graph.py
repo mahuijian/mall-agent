@@ -23,7 +23,7 @@ AgentName = Literal["knowledge_agent", "data_agent", "order_agent"]
 class SupervisorDecision(BaseModel):
     next: Literal["knowledge_agent", "data_agent", "order_agent", "finish", "handoff_human"]
     task: str = Field(default="", description="派给下属的自包含任务：写清订单号、错误码、要做什么")
-    reason: str = Field(description="路由理由，不超过 50 字")
+    reason: str = Field(default="", description="路由理由，不超过 50 字")
 
 
 # ---------------- 工具函数 ----------------
@@ -56,7 +56,7 @@ def _make_adapter(name: AgentName, subgraph: Any, build_input: Callable[[Supervi
             logger.info("子 Agent 挂起")
             raise  # ★ interrupt / Command.PARENT 必须放行，不能吞掉！
         except Exception as exc:  # 子 Agent 故障降级为 failed 结论，不拖垮主图
-            logger.exception("子 Agent %s 执行异常", name, exc)
+            logger.exception("子 Agent %s 执行异常", name)
             report = SubAgentReport(
                 agent=name, status="failed", conclusion=f"子 Agent 执行异常：{type(exc).__name__}"
             ).model_dump()
