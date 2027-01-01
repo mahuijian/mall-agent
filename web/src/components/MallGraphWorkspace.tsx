@@ -46,6 +46,7 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX_ITEMS = 20;
 
 const MALL_GRAPH_NODES = [
+  // mall_graph
   { id: 'router', label: 'router', cn: '意图分流与单号/错误码提取' },
   { id: 'fast_qa', label: 'fast_qa', cn: '快速售后规则问答分支' },
   { id: 'rag_manual_worker', label: 'rag_manual_worker', cn: '并行分支 A · 排障手册检索' },
@@ -55,6 +56,15 @@ const MALL_GRAPH_NODES = [
   { id: 'human_review', label: 'human_review', cn: '高危操作 HITL 人工审批' },
   { id: 'mcp_tools', label: 'mcp_tools', cn: '远端 MCP 工具执行器' },
   { id: 'handoff', label: 'handoff', cn: '熔断兜底转接人工客服' },
+  // mall_multi_graph
+  { id: 'intake', label: 'intake', cn: '会话要素提取' },
+  { id: 'supervisor', label: 'supervisor', cn: '主管调度' },
+  { id: 'knowledge_agent', label: 'knowledge_agent', cn: '知识专员查询' },
+  { id: 'data_agent', label: 'data_agent', cn: '数据专员核查' },
+  { id: 'order_agent', label: 'order_agent', cn: '订单专员执行' },
+  { id: 'respond', label: 'respond', cn: '客服回复生成' },
+  { id: 'handoff_human', label: 'handoff_human', cn: '已转接人工专员' },
+  { id: 'skill_loader', label: 'skill_loader', cn: '技能 SOP 加载' },
 ];
 
 const QUICK_PROMPTS = [
@@ -425,12 +435,23 @@ export const MallGraphWorkspace: React.FC<MallGraphWorkspaceProps> = ({ defaultU
           },
         );
       },
-      onError: (ev: { message: string }, offsetMs: number) => {
-        appendLog('error', offsetMs, ev.message);
+      onError: (
+        ev: { thread_id?: string; code?: number; message: string; request_id?: string | null },
+        offsetMs: number,
+      ) => {
+        const displayMsg = [
+          ev.code !== undefined ? `[${ev.code}]` : '',
+          ev.message,
+          ev.request_id ? `(request_id: ${ev.request_id})` : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        appendLog('error', offsetMs, displayMsg);
         patchTurn((cur) => ({
           ...cur,
           streaming: false,
-          error: ev.message,
+          error: displayMsg,
+          ...(ev.request_id ? { requestId: ev.request_id } : {}),
         }));
       },
     };
@@ -1337,7 +1358,7 @@ export const MallGraphWorkspace: React.FC<MallGraphWorkspaceProps> = ({ defaultU
           <div className="pane-body-scroll">
             <div className="inspector-section">
               <div className="inspector-section-title">
-                <span>执行节点拓扑 (9 Nodes)</span>
+                <span>执行节点拓扑 ({MALL_GRAPH_NODES.length} Nodes)</span>
                 <span className="badge mono">{completedSet.size} / {MALL_GRAPH_NODES.length}</span>
               </div>
               <div className="dag-node-list">

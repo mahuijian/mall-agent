@@ -46,6 +46,16 @@ import {
   SessionListData,
 } from '../types/api';
 
+export const AUTH_TOKEN_STORAGE_KEY = 'mall_agent_auth_token';
+
+export function getAuthHeaders(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  const raw = (localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) || '').trim();
+  if (!raw) return {};
+  const token = raw.replace(/^Bearer\s+/i, '').trim();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 function makeRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID().replace(/-/g, '');
@@ -106,6 +116,10 @@ async function requestEnvelope<T>(
 
   headers.set('Accept', 'application/json');
   headers.set('X-Request-Id', clientReqId);
+  const authHeaders = getAuthHeaders();
+  if (authHeaders.Authorization && !headers.has('Authorization')) {
+    headers.set('Authorization', authHeaders.Authorization);
+  }
   if (rest.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -302,6 +316,7 @@ export async function streamRagAsk(
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
         'X-Request-Id': clientReqId,
+        ...getAuthHeaders(),
       },
       body: JSON.stringify(body),
       signal,
@@ -431,6 +446,7 @@ export async function streamAfterSalesChat(
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
         'X-Request-Id': clientReqId,
+        ...getAuthHeaders(),
       },
       body: JSON.stringify(body),
       signal,
@@ -542,7 +558,10 @@ export interface GraphRunStreamHandlers {
   onToolResult?: (ev: GraphToolResultEvent, offsetMs: number) => void;
   onInterrupt?: (ev: GraphInterruptEvent, offsetMs: number) => void;
   onDone?: (ev: GraphDoneEvent, durationMs: number) => void;
-  onError?: (ev: { thread_id?: string; message: string }, offsetMs: number) => void;
+  onError?: (
+    ev: { thread_id?: string; code?: number; message: string; request_id?: string | null },
+    offsetMs: number,
+  ) => void;
 }
 
 async function consumeGraphRunStream(
@@ -563,6 +582,7 @@ async function consumeGraphRunStream(
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
         'X-Request-Id': clientReqId,
+        ...getAuthHeaders(),
         ...headers,
       },
       body: JSON.stringify(body),
@@ -638,7 +658,15 @@ async function consumeGraphRunStream(
           handlers.onDone?.(parsed as GraphDoneEvent, offsetMs);
           break;
         case 'error':
-          handlers.onError?.(parsed as { thread_id?: string; message: string }, offsetMs);
+          handlers.onError?.(
+            parsed as {
+              thread_id?: string;
+              code?: number;
+              message: string;
+              request_id?: string | null;
+            },
+            offsetMs,
+          );
           break;
         default:
           break;
@@ -713,7 +741,7 @@ export async function getGraphRunStatus(
   try {
     res = await fetch(`/api/v1/graph/runs/${encodeURIComponent(threadId)}`, {
       method: 'GET',
-      headers: { Accept: 'application/json', 'X-Request-Id': clientReqId },
+      headers: { Accept: 'application/json', 'X-Request-Id': clientReqId, ...getAuthHeaders() },
     });
   } catch (err) {
     throw new ApiClientError({
@@ -743,7 +771,7 @@ export async function listPendingApprovals(): Promise<ApiCallResult<GraphPending
   try {
     res = await fetch('/api/v1/graph/runs/approvals/pending', {
       method: 'GET',
-      headers: { Accept: 'application/json', 'X-Request-Id': clientReqId },
+      headers: { Accept: 'application/json', 'X-Request-Id': clientReqId, ...getAuthHeaders() },
     });
   } catch (err) {
     throw new ApiClientError({
@@ -866,7 +894,10 @@ export interface MallGraphStreamHandlers {
   onInterrupt?: (ev: MallGraphInterruptEvent, offsetMs: number) => void;
   onToken?: (ev: MallGraphTokenEvent, offsetMs: number) => void;
   onDone?: (ev: MallGraphDoneEvent, durationMs: number) => void;
-  onError?: (ev: { thread_id?: string; message: string }, offsetMs: number) => void;
+  onError?: (
+    ev: { thread_id?: string; code?: number; message: string; request_id?: string | null },
+    offsetMs: number,
+  ) => void;
 }
 
 async function consumeMallGraphStream(
@@ -886,6 +917,7 @@ async function consumeMallGraphStream(
         'Content-Type': 'application/json',
         Accept: 'text/event-stream',
         'X-Request-Id': clientReqId,
+        ...getAuthHeaders(),
       },
       body: JSON.stringify(body),
       signal,
@@ -963,7 +995,15 @@ async function consumeMallGraphStream(
           handlers.onDone?.(parsed as MallGraphDoneEvent, offsetMs);
           break;
         case 'error':
-          handlers.onError?.(parsed as { thread_id?: string; message: string }, offsetMs);
+          handlers.onError?.(
+            parsed as {
+              thread_id?: string;
+              code?: number;
+              message: string;
+              request_id?: string | null;
+            },
+            offsetMs,
+          );
           break;
         default:
           break;

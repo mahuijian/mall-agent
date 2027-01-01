@@ -5,6 +5,7 @@ from enum import IntEnum
 class ErrorCode(IntEnum):
     """错误码约定：前三位与 HTTP 状态码一致，便于网关和前端统一处理（团队规范）。"""
     PARAM_INVALID = 40001            # 400：参数错误
+    UNAUTHORIZED = 40101             # 401：未登录或 Token 无效/已过期
     SESSION_FORBIDDEN = 40301        # 403：无权访问该会话
     SESSION_NOT_FOUND = 40401        # 404：会话不存在或不属于当前用户
     MCP_SERVER_NOT_FOUND = 40402     # 404：MCP 服务不存在

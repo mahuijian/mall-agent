@@ -4,7 +4,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
-from mall_agent.api.deps import get_mall_graph_service
+from mall_agent.api.deps import get_current_user, get_mall_graph_service
+from mall_agent.schemas.user import CurrentUser
 from mall_agent.schemas.mall_graph import ChatRequest, ResumeApprovalRequest
 from mall_agent.services.mall_graph_service import MallGraphService
 
@@ -21,11 +22,14 @@ router = APIRouter(prefix="/agent/graph", tags=["agent"])
 async def chat_endpoint(
     req: ChatRequest,
     request: Request,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[MallGraphService, Depends(get_mall_graph_service)],
 ) -> StreamingResponse:
     stream = await svc.start_chat(
         thread_id=req.thread_id,
-        user_id=req.user_id,
+        user_id=current_user.user_id,
+        tenant_id=current_user.tenant_id,
+        user_role=current_user.role,
         message=req.message,
         is_disconnected=request.is_disconnected,
     )
@@ -36,11 +40,12 @@ async def chat_endpoint(
 async def approve_endpoint(
     req: ResumeApprovalRequest,
     request: Request,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
     svc: Annotated[MallGraphService, Depends(get_mall_graph_service)],
 ) -> StreamingResponse:
     stream = await svc.prepare_resume_stream(
         thread_id=req.thread_id,
-        reviewer_id=req.reviewer_id,
+        reviewer_id=current_user.user_id,
         decisions=req.decisions,
         is_disconnected=request.is_disconnected,
     )

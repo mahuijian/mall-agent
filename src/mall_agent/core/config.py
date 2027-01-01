@@ -77,8 +77,10 @@ class AgentSettings(BaseModel):
 
 
 class SecuritySettings(BaseModel):
-    """安全相关配置。JWT 等鉴权配置留到鉴权章节。"""
+    """安全相关配置。JWT 密钥通过 .env 中的 SECURITY__JWT_SECRET 覆盖。"""
     cors_origins: list[str] = []  # 前端域名白名单
+    jwt_secret: SecretStr = Field(default=SecretStr("dev-mall-agent-secret-change-me"))
+    jwt_expire_minutes: int = Field(default=120, ge=1)
 
 
 class RagSettings(BaseModel):

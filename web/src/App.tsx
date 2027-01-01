@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   DatabaseZap,
   ExternalLink,
+  KeyRound,
   MoonStar,
   PlugZap,
   Radar,
@@ -13,7 +14,7 @@ import {
   UserCheck,
   Workflow,
 } from 'lucide-react';
-import { checkHealth } from './api/client';
+import { AUTH_TOKEN_STORAGE_KEY, checkHealth } from './api/client';
 import { AfterSalesWorkspace } from './components/AfterSalesWorkspace';
 import { HitlApprovalWorkspace } from './components/HitlApprovalWorkspace';
 import { IngestWorkspace } from './components/IngestWorkspace';
@@ -49,6 +50,19 @@ export const App: React.FC = () => {
     const saved = Number(localStorage.getItem(USER_ID_STORAGE_KEY));
     return Number.isInteger(saved) && saved > 0 ? saved : 1001;
   });
+  const [authToken, setAuthToken] = useState<string>(() => {
+    return localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) || '';
+  });
+
+  const updateAuthToken = (val: string) => {
+    setAuthToken(val);
+    const trimmed = val.trim();
+    if (trimmed) {
+      localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, trimmed);
+    } else {
+      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
+  };
 
   const [healthState, setHealthState] = useState<{
     status: 'checking' | 'ok' | 'err';
@@ -140,6 +154,34 @@ export const App: React.FC = () => {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div
+            className="user-switcher"
+            title="填写后端生成的 JWT Token，前端请求时会自动附带请求头 Authorization: Bearer <token>"
+          >
+            <label htmlFor="auth-token-input">
+              <KeyRound size={13} color={authToken.trim() ? '#10b981' : 'var(--brand-600)'} />
+              <span>Token</span>
+            </label>
+            <input
+              id="auth-token-input"
+              type="password"
+              placeholder="粘贴 Bearer Token"
+              value={authToken}
+              onChange={(e) => updateAuthToken(e.target.value)}
+              style={{ width: 132 }}
+            />
+            {authToken.trim() && (
+              <button
+                type="button"
+                className="user-preset-btn"
+                onClick={() => updateAuthToken('')}
+                title="清空 Token"
+              >
+                清空
+              </button>
+            )}
           </div>
 
           <button

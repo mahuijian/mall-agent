@@ -134,9 +134,18 @@ class MallGraphService:
             thread_id: str,
             user_id: str,
             message: str,
+            tenant_id: str | None = None,
+            user_role: str = "customer",
             is_disconnected: Callable[[], Awaitable[bool]] | None = None,
     ) -> AsyncIterator[str]:
-        config = {"configurable": {"thread_id": thread_id, "user_id": user_id}}
+        configurable: dict[str, Any] = {
+            "thread_id": thread_id,
+            "user_id": user_id,
+            "user_role": user_role,
+        }
+        if tenant_id:
+            configurable["tenant_id"] = tenant_id
+        config = {"configurable": configurable}
         snap = await self._graph.aget_state(config)
         owner = (snap.values or {}).get("user_id") if snap else None
         if owner and str(owner) != str(user_id):
@@ -150,7 +159,10 @@ class MallGraphService:
                 http_status=409,
             )
 
-        logger.info("开始排障对话 thread_id=%s user_id=%s msg_len=%d", thread_id, user_id, len(message))
+        logger.info(
+            "开始排障对话 thread_id=%s tenant_id=%s user_id=%s role=%s msg_len=%d",
+            thread_id, tenant_id or "-", user_id, user_role, len(message),
+        )
         graph_input = {"messages": [HumanMessage(message)], "user_id": user_id}
         return self._stream_events(
             graph_input,
