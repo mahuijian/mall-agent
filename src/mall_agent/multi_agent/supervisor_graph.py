@@ -120,6 +120,9 @@ def build_supervisor_graph(*,
             error_code=state.get("error_code") or "无",
             reports=_render_reports(state),
         )
+        ltm_block = state.get("long_term_memory")
+        if ltm_block:
+            system = f"{system}\n\n=== 跨会话长期记忆 ===\n{ltm_block}"
         decision: SupervisorDecision = await decider.ainvoke(
             [SystemMessage(system), *_dialogue(state["messages"])], config
         )
@@ -132,8 +135,12 @@ def build_supervisor_graph(*,
         return Command(goto=goto, update=update)
 
     async def respond(state: SupervisorState, config: RunnableConfig) -> dict[str, Any]:
+        sys_prompt = RESPOND_PROMPT.format(reports=_render_reports(state))
+        ltm_block = state.get("long_term_memory")
+        if ltm_block:
+            sys_prompt = f"{sys_prompt}\n\n=== 跨会话长期记忆（请遵循用户偏好）===\n{ltm_block}"
         reply = await main_llm.ainvoke(
-            [SystemMessage(RESPOND_PROMPT.format(reports=_render_reports(state))), *_dialogue(state["messages"])],
+            [SystemMessage(sys_prompt), *_dialogue(state["messages"])],
             config,
         )
         # 重新包一层 AIMessage：保证进入主 messages 的消息一定不带 tool_calls

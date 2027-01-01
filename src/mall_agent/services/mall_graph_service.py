@@ -211,7 +211,7 @@ class MallGraphService:
             is_disconnected: Callable[[], Awaitable[bool]] | None = None,
     ) -> AsyncIterator[str]:
         thread_id = config["configurable"]["thread_id"]
-        tenant_id = config["configurable"]["tenant_id"]
+        tenant_id = str((config.get("configurable") or {}).get("tenant_id") or "8888")
         t0 = time.perf_counter()
         if user_message is not None and user_id is not None:
             session_id = await self._save_user_turn(thread_id, user_id, user_message)
@@ -220,6 +220,8 @@ class MallGraphService:
 
         assistant_chunks: list[str] = []
         tool_messages: list[dict[str, Any]] = []
+        status: str | None = None
+        snapshot: Any = None
 
         try:
             async for mode, chunk in self._graph.astream(
@@ -346,18 +348,26 @@ class MallGraphService:
                     await self._save_assistant_turn(session_id, to_save)
                 except Exception:  # noqa: BLE001
                     logger.exception("保存 mall_graph 会话消息失败 thread_id=%s", thread_id)
-            if status == "COMPLETED" and self._memory_worker is not None and assistant_chunks:
+            effective_uid = str(
+                user_id
+                or (config.get("configurable") or {}).get("user_id")
+                or ((snapshot.values or {}).get("user_id") if snapshot else "")
+                or ""
+            )
+            if status == "COMPLETED" and self._memory_worker is not None and assistant_chunks and effective_uid:
                 final_reply = "".join(assistant_chunks)
-                reports_text = "\n".join(str(r) for r in (snapshot.values or {}).get("reports", []))
+                reports_text = "\n".join(
+                    str(r) for r in ((snapshot.values or {}).get("reports", []) if snapshot else [])
+                )
                 transcript = (
-                    f"用户(uid={user_id}): {user_message or '[审批恢复闭环]'}\n"
+                    f"用户(uid={effective_uid}): {user_message or '[审批恢复闭环]'}\n"
                     f"内部核查与审批结论:\n{reports_text}\n"
                     f"最终回复:\n{final_reply}"
                 )
                 self._memory_worker.submit(
                     tenant_id=tenant_id,
-                    user_id=str(user_id),
+                    user_id=effective_uid,
                     thread_id=thread_id,
                     turn_transcript=transcript,
-                    order_no=(snapshot.values or {}).get("order_no"),
+                    order_no=(snapshot.values or {}).get("order_no") if snapshot else None,
                 )

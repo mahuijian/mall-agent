@@ -29,6 +29,9 @@ from mall_agent.infrastructure.db.session import engine
 from mall_agent.infrastructure.llm.client import LLMClient
 from mall_agent.langgraph.day2_fastapi_sse_server import create_ecommerce_graph
 from mall_agent.langgraph.graph import build_graph as build_approval_graph
+from mall_agent.memory.long_term.background_worker import BackgroundMemoryWorker
+from mall_agent.memory.long_term.manager import LongTermMemoryManager
+from mall_agent.memory.long_term.store_factory import create_in_memory_store, create_postgres_store
 from mall_agent.multi_agent.assembly import build_mall_multi_agent
 from mall_agent.rag.hybrid_search import USE_LOCAL_RERANKER, HybridRetriever
 from mall_agent.rag.ingest import MODEL_NAME
@@ -111,7 +114,8 @@ def create_app() -> FastAPI:
 
         try:
             # 保持 AsyncPostgresSaver 在整个应用运行期间存活，避免退出 async with 后连接提前关闭
-            async with AsyncPostgresSaver.from_conn_string(pg_dsn) as checkpointer:
+            async with (AsyncPostgresSaver.from_conn_string(pg_dsn) as checkpointer,
+                        create_postgres_store(pg_dsn, embed_model) as memory_store):
                 await checkpointer.setup()
                 app.state.approval_store = ApprovalStore()
                 await app.state.approval_store.ensure_table()
@@ -125,6 +129,12 @@ def create_app() -> FastAPI:
                         tenant_id=settings.rag.tenant,
                     )
                 )
+                # 测试使用
+                # memory_store = create_in_memory_store(embed_model)
+                ltm_manager = LongTermMemoryManager(store=memory_store, consolidator_llm=struct_llm)
+                app.state.memory_store = memory_store
+                app.state.memory_worker = BackgroundMemoryWorker(ltm_manager, max_concurrency=4)
+
                 app.state.graph = {
                     "day_2_sse_graph": create_ecommerce_graph(checkpointer),
                     "day_3_approvals_graph": build_approval_graph(checkpointer, approval_llm),
@@ -137,11 +147,14 @@ def create_app() -> FastAPI:
                         main_llm=reply_llm,
                         sub_llm=struct_llm,
                         embed_model=embed_model,
+                        memory_store=memory_store,
                     ),
 
                 }
                 yield
         finally:
+            if hasattr(app.state, "memory_worker"):
+                await app.state.memory_worker.aclose()
             await openai_client.close()
             qdrant.close()
             await engine.dispose()  # 关闭时释放连接池

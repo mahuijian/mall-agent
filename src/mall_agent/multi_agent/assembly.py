@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from langgraph.store.base import BaseStore
 
 from mall_agent.agent.tool_registry import shard_tools
 from mall_agent.core.config import get_settings
@@ -37,21 +38,20 @@ def build_mall_multi_agent(*,
                            mcp_tools: list[BaseTool],
                            local_tools: list[BaseTool],
                            evidence_store: EvidenceStore | None = None,
+                           memory_store: BaseStore | None = None,
                            skills_dir: Path = _DEFAULT_SKILLS_DIR,
                            embed_model: Any | None = None,  # 传入 main.py 里已加载的 bge-m3 SentenceTransformer!
                            ):
     agent_settings = get_settings().agent
     all_tools = [*mcp_tools, *local_tools]
 
-    # 🟠 Day 3 核心组装：初始化 L1/L2 技能注册表 + L3 百级工具动态路由器
+    # 🟠 核心组装：初始化 L1/L2 技能注册表 + L3 百级工具动态路由器
     skill_registry = SkillRegistry(skills_dir)
     tool_router = DynamicToolRouter(all_tools, skill_registry, embed_model=embed_model)
 
     # shards = shard_tools(all_tools)
     # by_name = {t.name: t for t in all_tools}
     store = evidence_store or InMemoryEvidenceStore()
-
-    memory_store = create_in_memory_store(embed_model)
 
     async def order_reader(order_no: str) -> dict[str, Any] | None:
         # res = _as_dict(await by_name["get_order_by_order_no"].ainvoke({"order_no": order_no}))

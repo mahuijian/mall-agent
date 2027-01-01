@@ -29,4 +29,11 @@ MEMORY_CONSOLIDATOR_PROMPT = """你是电商排障智能体的「长期记忆管
 === 本轮完整交互轨迹（含用户输入、子 Agent 报告、审批批注、最终回复）===
 {turn_transcript}
 
-请严格只输出一个符合 MemoryConsolidationOutput 结构的合法 JSON 对象，不要输出 Markdown 代码块。"""
+请严格只输出一个符合 MemoryConsolidationOutput 结构的合法 JSON 对象，不要输出 Markdown 代码块，示例格式如下：
+{{
+  "semantic_patches": [
+    {{"action": "upsert", "slot_key": "pref:response_style", "fact": "用户偏好简短结论", "reason": "本轮明确表达"}}
+  ],
+  "episodic_case": null,
+  "procedural_rule": null
+}}"""

@@ -81,4 +81,5 @@ def get_mall_graph_service(
         session_factory=SessionFactory,
         counter=counter,
         approval_store=getattr(request.app.state, "approval_store", None),
+        memory_worker=getattr(request.app.state, "memory_worker", None),
     )
