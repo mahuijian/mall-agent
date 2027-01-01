@@ -18,6 +18,7 @@ from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mall_agent.core.exceptions import AppError, ErrorCode
+from mall_agent.core.log_config import request_id_ctx
 from mall_agent.infrastructure.db.models import ChatSession
 from mall_agent.memory.long_term.background_worker import BackgroundMemoryWorker
 from mall_agent.memory.token_counter import TokenCounter
@@ -336,9 +337,17 @@ class MallGraphService:
         except asyncio.CancelledError:
             logger.info("流式请求被取消 thread_id=%s", thread_id)
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             logger.exception("mall_graph stream failed thread_id=%s", thread_id)
-            yield format_sse("error", {"thread_id": thread_id, "message": str(exc)})
+            yield format_sse(
+                "error",
+                {
+                    "thread_id": thread_id,
+                    "code": int(ErrorCode.INTERNAL_ERROR),
+                    "message": "服务繁忙，请稍后重试",
+                    "request_id": request_id_ctx.get(),
+                },
+            )
         finally:
             to_save: list[dict[str, Any]] = list(tool_messages)
             if assistant_chunks:
@@ -354,7 +363,12 @@ class MallGraphService:
                 or ((snapshot.values or {}).get("user_id") if snapshot else "")
                 or ""
             )
-            if status == "COMPLETED" and self._memory_worker is not None and assistant_chunks and effective_uid:
+            if (
+                status == "COMPLETED"
+                and self._memory_worker is not None
+                and assistant_chunks
+                and effective_uid
+            ):
                 final_reply = "".join(assistant_chunks)
                 reports_text = "\n".join(
                     str(r) for r in ((snapshot.values or {}).get("reports", []) if snapshot else [])

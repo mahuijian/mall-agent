@@ -14,6 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from openai import AsyncOpenAI
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 from qdrant_client import QdrantClient
 from sentence_transformers import SentenceTransformer
 
@@ -31,7 +33,7 @@ from mall_agent.langgraph.day2_fastapi_sse_server import create_ecommerce_graph
 from mall_agent.langgraph.graph import build_graph as build_approval_graph
 from mall_agent.memory.long_term.background_worker import BackgroundMemoryWorker
 from mall_agent.memory.long_term.manager import LongTermMemoryManager
-from mall_agent.memory.long_term.store_factory import create_in_memory_store, create_postgres_store
+from mall_agent.memory.long_term.store_factory import create_postgres_store_from_pool
 from mall_agent.multi_agent.assembly import build_mall_multi_agent
 from mall_agent.rag.hybrid_search import USE_LOCAL_RERANKER, HybridRetriever
 from mall_agent.rag.ingest import MODEL_NAME
@@ -112,11 +114,24 @@ def create_app() -> FastAPI:
         app.state.qdrant = qdrant
         app.state.retriever = retriever
 
+        pg_pool = AsyncConnectionPool(
+            conninfo=pg_dsn,
+            min_size=1,
+            max_size=settings.db.pool_size,
+            open=False,
+            kwargs={
+                "autocommit": True,
+                "prepare_threshold": 0,
+                "row_factory": dict_row,
+            },
+        )
         try:
-            # 保持 AsyncPostgresSaver 在整个应用运行期间存活，避免退出 async with 后连接提前关闭
-            async with (AsyncPostgresSaver.from_conn_string(pg_dsn) as checkpointer,
-                        create_postgres_store(pg_dsn, embed_model) as memory_store):
+            async with pg_pool:
+                await pg_pool.open(wait=True)
+                checkpointer = AsyncPostgresSaver(pg_pool)
                 await checkpointer.setup()
+                memory_store = await create_postgres_store_from_pool(pg_pool, embed_model)
+
                 app.state.approval_store = ApprovalStore()
                 await app.state.approval_store.ensure_table()
                 await ensure_mcp_table()
@@ -149,12 +164,13 @@ def create_app() -> FastAPI:
                         embed_model=embed_model,
                         memory_store=memory_store,
                     ),
-
                 }
-                yield
+                try:
+                    yield
+                finally:
+                    # 必须在退出 pg_pool 之前排空后台记忆任务，避免连接提前关闭导致写入失败
+                    await app.state.memory_worker.aclose()
         finally:
-            if hasattr(app.state, "memory_worker"):
-                await app.state.memory_worker.aclose()
             await openai_client.close()
             qdrant.close()
             await engine.dispose()  # 关闭时释放连接池

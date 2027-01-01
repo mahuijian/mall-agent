@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from typing import Any
 
-from langgraph.store.base import BaseStore, IndexConfig
+from langgraph.store.base import IndexConfig
 from langgraph.store.memory import InMemoryStore
 from langgraph.store.postgres.aio import AsyncPostgresStore
 
@@ -42,19 +40,11 @@ def create_in_memory_store(embed_model: Any) -> InMemoryStore:
     return InMemoryStore(index=build_bge_index_config(embed_model))
 
 
-@asynccontextmanager
-async def create_postgres_store(
-    pg_dsn: str,
-    embed_model: Any,
-) -> AsyncIterator[AsyncPostgresStore]:
-    """生产环境用：基于 PostgreSQL + pgvector 的持久化跨实例共享 Store。
-
-    挂载在 FastAPI lifespan 中：
-        async with create_postgres_store(pg_dsn, embed_model) as memory_store:
-            ...
-    """
-    index_cfg = build_bge_index_config(embed_model)
-    async with AsyncPostgresStore.from_conn_string(pg_dsn, index=index_cfg) as store:
-        # 自动建表（store 表 + store_vectors 向量索引表，首次运行幂等初始化）
-        await store.setup()
-        yield store
+async def create_postgres_store_from_pool(
+        pool: Any,
+        embed_model: Any,
+) -> AsyncPostgresStore:
+    """复用已有 psycopg_pool.AsyncConnectionPool 创建持久化 Store 并幂等建表。"""
+    store = AsyncPostgresStore(conn=pool, index=build_bge_index_config(embed_model))
+    await store.setup()
+    return store
