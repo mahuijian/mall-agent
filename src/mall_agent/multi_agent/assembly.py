@@ -6,6 +6,7 @@ from langchain_core.tools import BaseTool
 
 from mall_agent.agent.tool_registry import shard_tools
 from mall_agent.core.config import get_settings
+from mall_agent.memory.long_term.store_factory import create_in_memory_store
 from mall_agent.multi_agent.KnowledgeSubAgent.data_analysis_agent import build_data_analysis_agent
 from mall_agent.multi_agent.KnowledgeSubAgent.knowledge_agent import build_knowledge_agent
 from mall_agent.multi_agent.KnowledgeSubAgent.order_agent import build_order_agent
@@ -50,6 +51,8 @@ def build_mall_multi_agent(*,
     # by_name = {t.name: t for t in all_tools}
     store = evidence_store or InMemoryEvidenceStore()
 
+    memory_store = create_in_memory_store(embed_model)
+
     async def order_reader(order_no: str) -> dict[str, Any] | None:
         # res = _as_dict(await by_name["get_order_by_order_no"].ainvoke({"order_no": order_no}))
 
@@ -81,4 +84,5 @@ def build_mall_multi_agent(*,
         ),
         checkpointer=checkpointer,
         max_steps=agent_settings.max_steps,
+        store=memory_store,
     )

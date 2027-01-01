@@ -7,10 +7,12 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.constants import START, END
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import StateGraph
+from langgraph.store.base import BaseStore
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from mall_agent.agent.sql_tools import ORDER_NO_REGEX, ERR_CODE_REGEX
+from mall_agent.memory.long_term.manager import LongTermMemoryManager
 from mall_agent.models.supervisor_state import SupervisorState
 from mall_agent.multi_agent.contracts import SubAgentReport
 from mall_agent.multi_agent.prompts import SUPERVISOR_PROMPT, RESPOND_PROMPT
@@ -73,14 +75,31 @@ def build_supervisor_graph(*,
                            data_graph: Any,
                            order_graph: Any,
                            checkpointer: Any = None,
-                           max_steps: int = 6, ):
+                           max_steps: int = 6,
+                           store: BaseStore | None = None, ):
     decider = router_llm.with_structured_output(SupervisorDecision, method="json_mode")  # ★ 主管不 bind_tools
 
     async def intake(state: SupervisorState, config: RunnableConfig) -> dict[str, Any]:
         text = _text(state["messages"][-1])
         order_hit, err_hit = ORDER_NO_REGEX.search(text), ERR_CODE_REGEX.search(text)
+        cfg = config.get("configurable") or {}
+        tenant_id = str(cfg.get("tenant_id") or state.get("tenant_id") or "8888")
+        user_id = str(cfg.get("user_id") or state.get("user_id") or "")
+
+        # 会话入口低延迟检索 Top-3 长期记忆（~20ms，不调大模型）
+        long_context = "(未启用长期记忆)"
+        if store is not None and user_id:
+            long_context = await LongTermMemoryManager.recall_from_store(
+                store=store,
+                user_id=user_id,
+                tenant_id=tenant_id,
+                query=text
+            )
+
         return {
-            "user_id": str((config.get("configurable") or {}).get("user_id") or state.get("user_id") or ""),
+            "tenant_id": tenant_id,
+            "user_id": user_id,
+            "long_term_memory": long_context,
             "order_no": order_hit.group(0).upper() if order_hit else state.get("order_no"),  # 订单号跨轮继承
             "error_code": err_hit.group(0).upper() if err_hit else None,
             "reports": "__reset__",
@@ -165,4 +184,4 @@ def build_supervisor_graph(*,
     g.add_edge("handoff_human", END)  # ■ 出口 2
     # supervisor 的出边由 Command[Literal[...]] 注解自动声明，不需要 add_conditional_edges
 
-    return g.compile(checkpointer=checkpointer)
+    return g.compile(checkpointer=checkpointer, store=store)

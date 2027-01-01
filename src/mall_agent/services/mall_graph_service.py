@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from mall_agent.core.exceptions import AppError, ErrorCode
 from mall_agent.infrastructure.db.models import ChatSession
+from mall_agent.memory.long_term.background_worker import BackgroundMemoryWorker
 from mall_agent.memory.token_counter import TokenCounter
 from mall_agent.repositories.approval_repository import ApprovalStore
 from mall_agent.repositories.chat_repository import ChatRepository
@@ -74,17 +75,19 @@ def parse_user_id(user_id: str) -> int:
 
 class MallGraphService:
     def __init__(
-        self,
-        graph: Any,
-        *,
-        session_factory: async_sessionmaker[AsyncSession] | None = None,
-        counter: TokenCounter | None = None,
-        approval_store: ApprovalStore | None = None,
+            self,
+            graph: Any,
+            *,
+            session_factory: async_sessionmaker[AsyncSession] | None = None,
+            counter: TokenCounter | None = None,
+            approval_store: ApprovalStore | None = None,
+            memory_worker: BackgroundMemoryWorker | None = None,
     ) -> None:
         self._graph = graph
         self._session_factory = session_factory
         self._counter = counter
         self._approval_store = approval_store
+        self._memory_worker = memory_worker
 
     async def _save_user_turn(self, thread_id: str, user_id: str, message: str) -> uuid.UUID | None:
         if self._session_factory is None or self._counter is None:
@@ -112,9 +115,9 @@ class MallGraphService:
         return session_id
 
     async def _save_assistant_turn(
-        self,
-        session_id: uuid.UUID | None,
-        messages: list[dict[str, Any]],
+            self,
+            session_id: uuid.UUID | None,
+            messages: list[dict[str, Any]],
     ) -> None:
         if session_id is None or not messages or self._session_factory is None or self._counter is None:
             return
@@ -125,12 +128,12 @@ class MallGraphService:
                     [m["role"] for m in messages])
 
     async def start_chat(
-        self,
-        *,
-        thread_id: str,
-        user_id: str,
-        message: str,
-        is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+            self,
+            *,
+            thread_id: str,
+            user_id: str,
+            message: str,
+            is_disconnected: Callable[[], Awaitable[bool]] | None = None,
     ) -> AsyncIterator[str]:
         config = {"configurable": {"thread_id": thread_id, "user_id": user_id}}
         snap = await self._graph.aget_state(config)
@@ -157,12 +160,12 @@ class MallGraphService:
         )
 
     async def prepare_resume_stream(
-        self,
-        *,
-        thread_id: str,
-        reviewer_id: str,
-        decisions: list[ApprovalDecisionItem],
-        is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+            self,
+            *,
+            thread_id: str,
+            reviewer_id: str,
+            decisions: list[ApprovalDecisionItem],
+            is_disconnected: Callable[[], Awaitable[bool]] | None = None,
     ) -> AsyncIterator[str]:
         snap = await self._graph.aget_state({"configurable": {"thread_id": thread_id}})
         if not (snap.tasks and snap.tasks[0].interrupts):
@@ -198,16 +201,17 @@ class MallGraphService:
         )
 
     async def _stream_events(
-        self,
-        graph_input: Any,
-        config: dict[str, Any],
-        *,
-        session_id: uuid.UUID | None = None,
-        user_message: str | None = None,
-        user_id: str | None = None,
-        is_disconnected: Callable[[], Awaitable[bool]] | None = None,
+            self,
+            graph_input: Any,
+            config: dict[str, Any],
+            *,
+            session_id: uuid.UUID | None = None,
+            user_message: str | None = None,
+            user_id: str | None = None,
+            is_disconnected: Callable[[], Awaitable[bool]] | None = None,
     ) -> AsyncIterator[str]:
         thread_id = config["configurable"]["thread_id"]
+        tenant_id = config["configurable"]["tenant_id"]
         t0 = time.perf_counter()
         if user_message is not None and user_id is not None:
             session_id = await self._save_user_turn(thread_id, user_id, user_message)
@@ -219,9 +223,9 @@ class MallGraphService:
 
         try:
             async for mode, chunk in self._graph.astream(
-                graph_input,
-                config,
-                stream_mode=["messages", "updates", "custom"],
+                    graph_input,
+                    config,
+                    stream_mode=["messages", "updates", "custom"],
             ):
                 if is_disconnected is not None and await is_disconnected():
                     logger.info("客户端已断开，终止流式执行 thread_id=%s", thread_id)
@@ -231,9 +235,9 @@ class MallGraphService:
                     msg, meta = chunk
                     node_name = meta.get("langgraph_node")
                     if (
-                        node_name in STREAMING_REPLY_NODES
-                        and isinstance(msg, AIMessageChunk)
-                        and msg.content
+                            node_name in STREAMING_REPLY_NODES
+                            and isinstance(msg, AIMessageChunk)
+                            and msg.content
                     ):
                         text = msg.content if isinstance(msg.content, str) else str(msg.content)
                         assistant_chunks.append(text)
@@ -342,3 +346,18 @@ class MallGraphService:
                     await self._save_assistant_turn(session_id, to_save)
                 except Exception:  # noqa: BLE001
                     logger.exception("保存 mall_graph 会话消息失败 thread_id=%s", thread_id)
+            if status == "COMPLETED" and self._memory_worker is not None and assistant_chunks:
+                final_reply = "".join(assistant_chunks)
+                reports_text = "\n".join(str(r) for r in (snapshot.values or {}).get("reports", []))
+                transcript = (
+                    f"用户(uid={user_id}): {user_message or '[审批恢复闭环]'}\n"
+                    f"内部核查与审批结论:\n{reports_text}\n"
+                    f"最终回复:\n{final_reply}"
+                )
+                self._memory_worker.submit(
+                    tenant_id=tenant_id,
+                    user_id=str(user_id),
+                    thread_id=thread_id,
+                    turn_transcript=transcript,
+                    order_no=(snapshot.values or {}).get("order_no"),
+                )
